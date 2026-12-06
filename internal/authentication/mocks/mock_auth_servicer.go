@@ -56,6 +56,21 @@ func (mr *MockAuthServicerMockRecorder) Login(log, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Login", reflect.TypeOf((*MockAuthServicer)(nil).Login), log, req)
 }
 
+// LoginWithOTP mocks base method.
+func (m *MockAuthServicer) LoginWithOTP(log *zap.Logger, mobile string) (dto.OTPLoginResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LoginWithOTP", log, mobile)
+	ret0, _ := ret[0].(dto.OTPLoginResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LoginWithOTP indicates an expected call of LoginWithOTP.
+func (mr *MockAuthServicerMockRecorder) LoginWithOTP(log, mobile any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoginWithOTP", reflect.TypeOf((*MockAuthServicer)(nil).LoginWithOTP), log, mobile)
+}
+
 // Logout mocks base method.
 func (m *MockAuthServicer) Logout(log *zap.Logger, refreshToken string) error {
 	m.ctrl.T.Helper()
@@ -125,4 +140,19 @@ func (m *MockAuthServicer) UpdatePasswordFirstLogin(log *zap.Logger, userID stri
 func (mr *MockAuthServicerMockRecorder) UpdatePasswordFirstLogin(log, userID, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdatePasswordFirstLogin", reflect.TypeOf((*MockAuthServicer)(nil).UpdatePasswordFirstLogin), log, userID, req)
+}
+
+// VerifyOTP mocks base method.
+func (m *MockAuthServicer) VerifyOTP(log *zap.Logger, mobile, code string) (dto.LoginResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyOTP", log, mobile, code)
+	ret0, _ := ret[0].(dto.LoginResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyOTP indicates an expected call of VerifyOTP.
+func (mr *MockAuthServicerMockRecorder) VerifyOTP(log, mobile, code any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyOTP", reflect.TypeOf((*MockAuthServicer)(nil).VerifyOTP), log, mobile, code)
 }

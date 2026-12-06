@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hospital-backend/central/organisations"
+	emputils "hospital-backend/internal/employee/utils"
 	notificationdto "hospital-backend/internal/notifications/dto"
 	"hospital-backend/internal/patient/dto"
 	"hospital-backend/pkg/constants"
@@ -359,26 +360,62 @@ func (p *PatientService) parseNotificationDetails(patientModel Patient, orgData 
 		"patient_code":     patientModel.UHID,
 		"patient_id":       patientModel.ID,
 		"organisation_id":  orgData.ID,
-		"hospital_name":    orgData.FacilityName,
+		"hospital_name":    orgData.HospitalName,
 	}, nil
 }
 
 func (p *PatientService) ValidatePatient(payload dto.PatientInfo) (int, float64, error) {
-	if payload.Name == "" {
-		return 0, 0.0, &validationError{Field: "name", Msg: "please provide name"}
+	if strings.TrimSpace(payload.Name) == "" {
+		return 0, 0.0, &validationError{Field: "fullname", Msg: "please provide full name"}
 	}
-	if payload.Gender == "" {
-		return 0, 0.0, &validationError{Field: "gender", Msg: "please provide valid gender"}
+	if _, ok := emputils.NormalizeMobile(payload.MobileNumber); !ok {
+		return 0, 0.0, &validationError{Field: "mobile_no", Msg: "please provide a valid mobile number"}
 	}
-	age, _ := strconv.Atoi(payload.Age)
-	if age < 0 {
-		return 0, 0.0, &validationError{Field: "age", Msg: "age should be greater then 0"}
+	if strings.TrimSpace(payload.City) == "" {
+		return 0, 0.0, &validationError{Field: "city", Msg: "please provide city"}
 	}
-	weight, _ := strconv.ParseFloat(payload.Weight, 64)
-	if weight <= 0.0 {
-		return 0, 0.0, &validationError{Field: "weight", Msg: "weight should not be 0"}
+	if _, ok := emputils.ParseDate(payload.DateOfBirth); !ok {
+		return 0, 0.0, &validationError{Field: "date_of_birth", Msg: "please provide a valid date of birth"}
+	}
+	if strings.TrimSpace(payload.Gender) == "" {
+		return 0, 0.0, &validationError{Field: "gender", Msg: "please provide gender"}
+	}
+	if email := strings.TrimSpace(payload.EmailID); email != "" && !emputils.IsValidEmail(email) {
+		return 0, 0.0, &validationError{Field: "email_id", Msg: "please provide a valid email"}
+	}
+	age, err := optionalAge(payload.Age)
+	if err != nil {
+		return 0, 0.0, err
+	}
+	weight, err := optionalWeight(payload.Weight)
+	if err != nil {
+		return 0, 0.0, err
 	}
 	return age, weight, nil
+}
+
+func optionalAge(value string) (int, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, nil
+	}
+	age, err := strconv.Atoi(value)
+	if err != nil || age < 0 {
+		return 0, &validationError{Field: "age", Msg: "age should be greater then 0"}
+	}
+	return age, nil
+}
+
+func optionalWeight(value string) (float64, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, nil
+	}
+	weight, err := strconv.ParseFloat(value, 64)
+	if err != nil || weight <= 0 {
+		return 0, &validationError{Field: "weight", Msg: "weight should not be 0"}
+	}
+	return weight, nil
 }
 
 func (p *PatientService) FindMany(log *zap.Logger, req dto.PatientListReq) (patientResp []dto.PatientResponse, total int64, err error) {
@@ -475,21 +512,27 @@ func (p *PatientService) parsePagination(limit float64, pageNo float64) (int, in
 }
 
 func (p *PatientService) ToPatientModel(age int, weight float64, payload dto.PatientInfo) (patientModel Patient, err error) {
+	mobile, _ := emputils.NormalizeMobile(payload.MobileNumber)
+	dob, _ := emputils.ParseDate(payload.DateOfBirth)
 	patientModel = Patient{
 		ID:             uuid.New().String(),
 		UHID:           p.createPatientCode(),
-		Name:           payload.Name,
+		Name:           strings.TrimSpace(payload.Name),
 		Age:            age,
 		Weight:         int(weight),
-		EmailID:        payload.EmailID,
+		EmailID:        strings.TrimSpace(payload.EmailID),
 		CreatedBy:      payload.UserID,
 		LastVisitDate:  time.Now(),
-		Gender:         payload.Gender,
-		MobileNumber:   payload.MobileNumber,
+		Gender:         strings.TrimSpace(payload.Gender),
+		MobileNumber:   mobile,
+		City:           strings.TrimSpace(payload.City),
+		DateOfBirth:    &dob,
+		PolicyNumber:   strings.TrimSpace(payload.PolicyNumber),
+		PhotoLink:      strings.TrimSpace(payload.PhotoLink),
 		OrganisationID: payload.OrganisationID,
 		Status:         StatusActive,
-		Address:        payload.Address,
-		BloodGroup:     payload.BloodGroup,
+		Address:        strings.TrimSpace(payload.Address),
+		BloodGroup:     strings.TrimSpace(payload.BloodGroup),
 		CreatedAt:      time.Now(),
 	}
 	return
@@ -600,7 +643,7 @@ func (p *PatientService) GetNotificationPatientByID(log *zap.Logger, patientID s
 	log = ensureLog(log)
 	log.Debug("patient notification lookup", zap.String("patient_id", patientID))
 
-	query := `select p.uh_id as patient_code,p.name as patient_name,p.email_id as patient_email_id,p.mobile_number as patient_phone,p.blood_group as patient_bg,p.address as patient_address,o.facility_name as hospital_name,p.organisation_id,p.id as patient_id from patients p 
+	query := `select p.uh_id as patient_code,p.name as patient_name,p.email_id as patient_email_id,p.mobile_number as patient_phone,p.blood_group as patient_bg,p.address as patient_address,o.hospital_name as hospital_name,p.organisation_id,p.id as patient_id from patients p 
 	join organisations o on p.organisation_id=o.id where p.id = $1`
 	patient, err := p.PRepo.ReadOneWithOrganisationID(log, query, patientID)
 	if err != nil {

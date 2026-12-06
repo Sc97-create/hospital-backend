@@ -31,10 +31,11 @@ func TestValidatePatient(t *testing.T) {
 		payload dto.PatientInfo
 		wantErr bool
 	}{
-		{name: "missing name", payload: dto.PatientInfo{Gender: "male", Age: "30", Weight: "65"}, wantErr: true},
-		{name: "missing gender", payload: dto.PatientInfo{Name: "Jane", Age: "30", Weight: "65"}, wantErr: true},
-		{name: "negative age", payload: dto.PatientInfo{Name: "Jane", Gender: "female", Age: "-1", Weight: "65"}, wantErr: true},
-		{name: "zero weight", payload: dto.PatientInfo{Name: "Jane", Gender: "female", Age: "30", Weight: "0"}, wantErr: true},
+		{name: "missing name", payload: dto.PatientInfo{MobileNumber: "9876543210", City: "Pune", Gender: "female", DateOfBirth: "1996-01-15"}, wantErr: true},
+		{name: "missing gender", payload: dto.PatientInfo{Name: "Jane", MobileNumber: "9876543210", City: "Pune", DateOfBirth: "1996-01-15"}, wantErr: true},
+		{name: "optional email and address", payload: dto.PatientInfo{Name: "Jane", Gender: "female", MobileNumber: "9876543210", City: "Pune", DateOfBirth: "1996-01-15"}, wantErr: false},
+		{name: "negative age", payload: dto.PatientInfo{Name: "Jane", Gender: "female", MobileNumber: "9876543210", City: "Pune", DateOfBirth: "1996-01-15", Age: "-1"}, wantErr: true},
+		{name: "zero weight", payload: dto.PatientInfo{Name: "Jane", Gender: "female", MobileNumber: "9876543210", City: "Pune", DateOfBirth: "1996-01-15", Weight: "0"}, wantErr: true},
 		{name: "success", payload: servicetest.ValidPatientInfo(), wantErr: false},
 	}
 
@@ -298,7 +299,7 @@ func TestCreatePatientSrv(t *testing.T) {
 			name:    "duplicate patient",
 			payload: valid,
 			setup: func(repo *mocks.MockPatientRepository, org *orgmocks.MockOrganisationServicer) {
-				org.EXPECT().GetOrgByID(gomock.Any(), "org-1").Return(organisations.Organisation{ID: "org-1", FacilityName: "City Hospital"}, nil)
+				org.EXPECT().GetOrgByID(gomock.Any(), "org-1").Return(organisations.Organisation{ID: "org-1", HospitalName: "City Hospital"}, nil)
 				repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(errors.New("duplicate key"))
 			},
 			wantErr: wrapError.ErrPatientAlreadyExists,
@@ -307,7 +308,7 @@ func TestCreatePatientSrv(t *testing.T) {
 			name:    "repo create error",
 			payload: valid,
 			setup: func(repo *mocks.MockPatientRepository, org *orgmocks.MockOrganisationServicer) {
-				org.EXPECT().GetOrgByID(gomock.Any(), "org-1").Return(organisations.Organisation{ID: "org-1", FacilityName: "City Hospital"}, nil)
+				org.EXPECT().GetOrgByID(gomock.Any(), "org-1").Return(organisations.Organisation{ID: "org-1", HospitalName: "City Hospital"}, nil)
 				repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(errors.New("db fail"))
 			},
 			wantErr: wrapError.ErrPatientCreateFailed,
@@ -316,7 +317,7 @@ func TestCreatePatientSrv(t *testing.T) {
 			name:    "success",
 			payload: valid,
 			setup: func(repo *mocks.MockPatientRepository, org *orgmocks.MockOrganisationServicer) {
-				org.EXPECT().GetOrgByID(gomock.Any(), "org-1").Return(organisations.Organisation{ID: "org-1", FacilityName: "City Hospital"}, nil)
+				org.EXPECT().GetOrgByID(gomock.Any(), "org-1").Return(organisations.Organisation{ID: "org-1", HospitalName: "City Hospital"}, nil)
 				repo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
 			},
 		},
@@ -449,4 +450,25 @@ func TestDisablePatient(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
+}
+
+func TestServiceSearchPatients(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo := mocks.NewMockPatientRepository(ctrl)
+	repo.EXPECT().ReadMany(gomock.Any(), gomock.Any(), "org-1", "%Jane%", 20).Return([]patient.Patient{{
+		ID: "pat-1", Name: "Jane Doe", MobileNumber: "9876543210", OrganisationID: "org-1",
+	}}, nil)
+	svc := newPatientService(t, repo, nil)
+	hits, err := svc.Search(servicetest.NopLogger(), dto.PatientSearchQuery{
+		OrganisationID: "org-1",
+		FullName:       "Jane",
+	})
+	if err != nil || len(hits) != 1 || hits[0].FullName != "Jane Doe" {
+		t.Fatalf("hits=%+v err=%v", hits, err)
+	}
+
+	_, err = svc.Search(servicetest.NopLogger(), dto.PatientSearchQuery{OrganisationID: "org-1"})
+	if !errors.Is(err, wrapError.ErrInvalidRequest) {
+		t.Fatalf("expected invalid request, got %v", err)
+	}
 }

@@ -107,7 +107,10 @@ func NewContainer(db *gorm.DB, cfg *config.Config) *Container {
 	orgSetup := orgbootstrap.New(db, roleService, rolePermService, permService, departmentService, employeeService, central.Customers)
 	// Same process: provision hospital admin in-process (no hospital/internal/organisation HTTP loopback).
 	central.Organisations.Admin = orgSetup
+	central.Organisations.Departments = departmentService
 	central.Tenants.Admin = orgSetup
+	central.Customers.Departments = departmentService
+	central.Customers.Admin = orgSetup
 	return &Container{
 		PatientService:         patientService,
 		EmployeeService:        employeeService,

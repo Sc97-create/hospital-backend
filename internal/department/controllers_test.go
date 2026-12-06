@@ -3,11 +3,14 @@ package department_test
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"hospital-backend/internal/department"
+	"hospital-backend/internal/department/dto"
 	"hospital-backend/internal/department/mocks"
 	"hospital-backend/internal/testutil/controllertest"
+	wrapError "hospital-backend/shared/error"
 
 	"github.com/gofiber/fiber/v2"
 	"go.uber.org/mock/gomock"
@@ -56,4 +59,100 @@ func TestFindMany(t *testing.T) {
 			controllertest.AssertStatus(t, resp, tt.wantStatus)
 		})
 	}
+}
+
+func TestGetDepartmentsByFacilityTypeID(t *testing.T) {
+	facilityTypeID := "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
+
+	t.Run("invalid id", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		mock := mocks.NewMockDepartmentServicer(ctrl)
+		mock.EXPECT().FindByFacilityTypeID(gomock.Any(), "nope").Return(nil, wrapError.ErrInvalidRequest)
+		app := controllertest.NewApp(t, func(app *fiber.App) {
+			app.Get("/getdepartmentsbyfacilitytypeId/:facility_type_id", department.NewDepartmentControllerInterface(mock).GetDepartmentsByFacilityTypeID)
+		})
+		resp, body := controllertest.Do(t, app, controllertest.Request{
+			Method: http.MethodGet,
+			Path:   "/getdepartmentsbyfacilitytypeId/nope",
+		})
+		controllertest.AssertStatus(t, resp, fiber.StatusBadRequest)
+		if !strings.Contains(string(body), "invalid") {
+			t.Fatalf("body: %s", body)
+		}
+	})
+
+	t.Run("service error", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		mock := mocks.NewMockDepartmentServicer(ctrl)
+		mock.EXPECT().FindByFacilityTypeID(gomock.Any(), facilityTypeID).Return(nil, errors.New("db error"))
+		app := controllertest.NewApp(t, func(app *fiber.App) {
+			app.Get("/getdepartmentsbyfacilitytypeId/:facility_type_id", department.NewDepartmentControllerInterface(mock).GetDepartmentsByFacilityTypeID)
+		})
+		resp, _ := controllertest.Do(t, app, controllertest.Request{
+			Method: http.MethodGet,
+			Path:   "/getdepartmentsbyfacilitytypeId/" + facilityTypeID,
+		})
+		controllertest.AssertStatus(t, resp, fiber.StatusInternalServerError)
+	})
+
+	t.Run("success", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		mock := mocks.NewMockDepartmentServicer(ctrl)
+		mock.EXPECT().FindByFacilityTypeID(gomock.Any(), facilityTypeID).Return([]dto.FacilityDepartment{{
+			ID:             "d1",
+			Name:           "Vaccination",
+			Description:    "Immunisation services",
+			FacilityTypeID: facilityTypeID,
+		}}, nil)
+		app := controllertest.NewApp(t, func(app *fiber.App) {
+			app.Get("/getdepartmentsbyfacilitytypeId/:facility_type_id", department.NewDepartmentControllerInterface(mock).GetDepartmentsByFacilityTypeID)
+		})
+		resp, body := controllertest.Do(t, app, controllertest.Request{
+			Method: http.MethodGet,
+			Path:   "/getdepartmentsbyfacilitytypeId/" + facilityTypeID,
+		})
+		controllertest.AssertStatus(t, resp, fiber.StatusOK)
+		if !strings.Contains(string(body), "Vaccination") || !strings.Contains(string(body), "Immunisation services") {
+			t.Fatalf("body: %s", body)
+		}
+	})
+}
+
+func TestGetDepartmentsByOrganisationID(t *testing.T) {
+	organisationID := "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
+
+	t.Run("invalid id", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		mock := mocks.NewMockDepartmentServicer(ctrl)
+		mock.EXPECT().FindByOrganisationID(gomock.Any(), "nope").Return(nil, wrapError.ErrInvalidRequest)
+		app := controllertest.NewApp(t, func(app *fiber.App) {
+			app.Get("/getdepartmentsbyorganisationId/:organisation_id", department.NewDepartmentControllerInterface(mock).GetDepartmentsByOrganisationID)
+		})
+		resp, _ := controllertest.Do(t, app, controllertest.Request{
+			Method: http.MethodGet,
+			Path:   "/getdepartmentsbyorganisationId/nope",
+		})
+		controllertest.AssertStatus(t, resp, fiber.StatusBadRequest)
+	})
+
+	t.Run("success", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		mock := mocks.NewMockDepartmentServicer(ctrl)
+		mock.EXPECT().FindByOrganisationID(gomock.Any(), organisationID).Return([]dto.OrganisationDepartment{{
+			ID:     "d1",
+			Name:   "Endodontics",
+			Status: "active",
+		}}, nil)
+		app := controllertest.NewApp(t, func(app *fiber.App) {
+			app.Get("/getdepartmentsbyorganisationId/:organisation_id", department.NewDepartmentControllerInterface(mock).GetDepartmentsByOrganisationID)
+		})
+		resp, body := controllertest.Do(t, app, controllertest.Request{
+			Method: http.MethodGet,
+			Path:   "/getdepartmentsbyorganisationId/" + organisationID,
+		})
+		controllertest.AssertStatus(t, resp, fiber.StatusOK)
+		if !strings.Contains(string(body), "Endodontics") {
+			t.Fatalf("body: %s", body)
+		}
+	})
 }

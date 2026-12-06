@@ -11,6 +11,7 @@ package mocks
 
 import (
 	department "hospital-backend/internal/department"
+	dto "hospital-backend/internal/department/dto"
 	reflect "reflect"
 
 	gomock "go.uber.org/mock/gomock"
@@ -55,4 +56,34 @@ func (m *MockDepartmentServicer) FindMany(log *zap.Logger, organisationID string
 func (mr *MockDepartmentServicerMockRecorder) FindMany(log, organisationID, limit, skip any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindMany", reflect.TypeOf((*MockDepartmentServicer)(nil).FindMany), log, organisationID, limit, skip)
+}
+
+// FindByOrganisationID mocks base method.
+func (m *MockDepartmentServicer) FindByOrganisationID(log *zap.Logger, organisationID string) ([]dto.OrganisationDepartment, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindByOrganisationID", log, organisationID)
+	ret0, _ := ret[0].([]dto.OrganisationDepartment)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindByOrganisationID indicates an expected call of FindByOrganisationID.
+func (mr *MockDepartmentServicerMockRecorder) FindByOrganisationID(log, organisationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByOrganisationID", reflect.TypeOf((*MockDepartmentServicer)(nil).FindByOrganisationID), log, organisationID)
+}
+
+// FindByFacilityTypeID mocks base method.
+func (m *MockDepartmentServicer) FindByFacilityTypeID(log *zap.Logger, facilityTypeID string) ([]dto.FacilityDepartment, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindByFacilityTypeID", log, facilityTypeID)
+	ret0, _ := ret[0].([]dto.FacilityDepartment)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindByFacilityTypeID indicates an expected call of FindByFacilityTypeID.
+func (mr *MockDepartmentServicerMockRecorder) FindByFacilityTypeID(log, facilityTypeID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByFacilityTypeID", reflect.TypeOf((*MockDepartmentServicer)(nil).FindByFacilityTypeID), log, facilityTypeID)
 }

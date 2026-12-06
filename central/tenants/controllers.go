@@ -50,7 +50,8 @@ func (tc *TenantController) Create(c *fiber.Ctx) error {
 	logger.Info("tenant create attempt",
 		zap.String("customer_id", customerID),
 		zap.String("hospital_type", payload.HospitalType),
-		zap.String("facility_name", payload.FacilityName),
+		zap.String("tenant_type", payload.TenantType),
+		zap.String("hospital_name", payload.HospitalName),
 	)
 
 	result, err := tc.Service.CreateTenant(logger, customerID, payload)
@@ -92,7 +93,7 @@ func (tc *TenantController) Update(c *fiber.Ctx) error {
 	}
 
 	logger.Info("tenant update attempt",
-		zap.String("facility_name", payload.FacilityName),
+		zap.String("hospital_name", payload.HospitalName),
 	)
 
 	result, err := tc.Service.UpdateTenantOrg(logger, payload)
@@ -111,29 +112,27 @@ func bindCreatePayload(c *fiber.Ctx) (dto.CreateTenantPayload, error) {
 		return dto.CreateTenantPayload{}, err
 	}
 	payload := dto.CreateTenantPayload{}
-	if payload.LegalEntityName, err = requiredString(p, "legal_entity_name"); err != nil {
-		return payload, err
-	}
-	if payload.FacilityName, err = requiredString(p, "facility_name"); err != nil {
+	if payload.HospitalName, err = requiredString(p, "hospital_name"); err != nil {
 		return payload, err
 	}
 	if payload.HospitalType, err = requiredString(p, "hospital_type"); err != nil {
 		return payload, err
 	}
-	addr, err := p.GetObject("facility_address")
-	if err != nil {
-		return payload, wrapError.ErrInvalidRequest
-	}
-	if payload.FacilityAddress.Address1, err = requiredString(addr, "address1"); err != nil {
+	if payload.TenantType, err = requiredString(p, "tenant_type"); err != nil {
 		return payload, err
 	}
-	payload.FacilityAddress.Address2, _ = addr.Getstring("address2")
-	payload.FacilityAddress.Address2 = strings.TrimSpace(payload.FacilityAddress.Address2)
-	if payload.FacilityAddress.City, err = requiredString(addr, "city"); err != nil {
+	if payload.FacilityTypeID, err = requiredString(p, "facility_type_id"); err != nil {
 		return payload, err
 	}
-	if payload.FacilityAddress.State, err = requiredString(addr, "state"); err != nil {
-		return payload, err
+	if addr, addrErr := p.GetObject("organisation_address"); addrErr == nil {
+		payload.OrganisationAddress.Address1, _ = addr.Getstring("address1")
+		payload.OrganisationAddress.Address2, _ = addr.Getstring("address2")
+		payload.OrganisationAddress.City, _ = addr.Getstring("city")
+		payload.OrganisationAddress.State, _ = addr.Getstring("state")
+		payload.OrganisationAddress.Address1 = strings.TrimSpace(payload.OrganisationAddress.Address1)
+		payload.OrganisationAddress.Address2 = strings.TrimSpace(payload.OrganisationAddress.Address2)
+		payload.OrganisationAddress.City = strings.TrimSpace(payload.OrganisationAddress.City)
+		payload.OrganisationAddress.State = strings.TrimSpace(payload.OrganisationAddress.State)
 	}
 	return payload, nil
 }
@@ -147,32 +146,32 @@ func bindUpdatePayload(c *fiber.Ctx) (dto.UpdateTenantOrgPayload, error) {
 	if payload.OrganisationID, err = requiredString(p, "organisation_id"); err != nil {
 		return payload, err
 	}
-	payload.LegalEntityName, _ = p.Getstring("legal_entity_name")
-	payload.FacilityName, _ = p.Getstring("facility_name")
+	payload.HospitalName, _ = p.Getstring("hospital_name")
 	payload.HospitalType, _ = p.Getstring("hospital_type")
+	payload.FacilityTypeID, _ = p.Getstring("facility_type_id")
 	payload.RegistrationNo, _ = p.Getstring("registration_no")
 	payload.LicenseNumber, _ = p.Getstring("license_number")
 	payload.GSTIN, _ = p.Getstring("gstin")
 	payload.Status, _ = p.Getstring("status")
 	payload.TenantStatus, _ = p.Getstring("tenant_status")
-	payload.LegalEntityName = strings.TrimSpace(payload.LegalEntityName)
-	payload.FacilityName = strings.TrimSpace(payload.FacilityName)
+	payload.HospitalName = strings.TrimSpace(payload.HospitalName)
 	payload.HospitalType = strings.TrimSpace(payload.HospitalType)
+	payload.FacilityTypeID = strings.TrimSpace(payload.FacilityTypeID)
 	payload.RegistrationNo = strings.TrimSpace(payload.RegistrationNo)
 	payload.LicenseNumber = strings.TrimSpace(payload.LicenseNumber)
 	payload.GSTIN = strings.TrimSpace(payload.GSTIN)
 	payload.Status = strings.TrimSpace(payload.Status)
 	payload.TenantStatus = strings.TrimSpace(payload.TenantStatus)
 
-	if addr, err := p.GetObject("facility_address"); err == nil {
-		payload.FacilityAddress.Address1, _ = addr.Getstring("address1")
-		payload.FacilityAddress.Address2, _ = addr.Getstring("address2")
-		payload.FacilityAddress.City, _ = addr.Getstring("city")
-		payload.FacilityAddress.State, _ = addr.Getstring("state")
-		payload.FacilityAddress.Address1 = strings.TrimSpace(payload.FacilityAddress.Address1)
-		payload.FacilityAddress.Address2 = strings.TrimSpace(payload.FacilityAddress.Address2)
-		payload.FacilityAddress.City = strings.TrimSpace(payload.FacilityAddress.City)
-		payload.FacilityAddress.State = strings.TrimSpace(payload.FacilityAddress.State)
+	if addr, err := p.GetObject("organisation_address"); err == nil {
+		payload.OrganisationAddress.Address1, _ = addr.Getstring("address1")
+		payload.OrganisationAddress.Address2, _ = addr.Getstring("address2")
+		payload.OrganisationAddress.City, _ = addr.Getstring("city")
+		payload.OrganisationAddress.State, _ = addr.Getstring("state")
+		payload.OrganisationAddress.Address1 = strings.TrimSpace(payload.OrganisationAddress.Address1)
+		payload.OrganisationAddress.Address2 = strings.TrimSpace(payload.OrganisationAddress.Address2)
+		payload.OrganisationAddress.City = strings.TrimSpace(payload.OrganisationAddress.City)
+		payload.OrganisationAddress.State = strings.TrimSpace(payload.OrganisationAddress.State)
 	}
 	return payload, nil
 }

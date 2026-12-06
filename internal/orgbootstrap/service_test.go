@@ -121,8 +121,12 @@ func TestProvisionHospitalAdminUsesTenantCustomer(t *testing.T) {
 			WorkEmail: "Ada@Example.com",
 		}},
 	}
-	if err := svc.ProvisionHospitalAdmin(servicetest.NopLogger(), "tenant-1", "org-1"); err != nil {
+	userID, err := svc.ProvisionHospitalAdmin(servicetest.NopLogger(), "tenant-1", "org-1")
+	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
+	}
+	if userID != "user-1" {
+		t.Fatalf("user_id=%s", userID)
 	}
 	if employees.payload.FirstName != "Ada" || employees.payload.LastName != "Lovelace" {
 		t.Fatalf("name=%s %s", employees.payload.FirstName, employees.payload.LastName)

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"hospital-backend/internal/department/dto"
 	wrapError "hospital-backend/shared/error"
 
 	"github.com/google/uuid"
@@ -91,6 +92,104 @@ func (DeptService *DepartmentService) createDeptArray() []Department {
 		})
 	}
 	return defaultDepartments
+}
+
+func (DeptService *DepartmentService) FindByFacilityTypeID(log *zap.Logger, facilityTypeID string) ([]dto.FacilityDepartment, error) {
+	log = ensureLog(log)
+	facilityTypeID = strings.TrimSpace(facilityTypeID)
+	if _, err := uuid.Parse(facilityTypeID); err != nil {
+		log.Warn("department list by facility failed", zap.String("reason", "invalid_facility_type"))
+		return nil, wrapError.ErrInvalidRequest
+	}
+	rows, err := DeptService.DepRepo.FindByFacilityTypeID(log, facilityTypeID)
+	if err != nil {
+		log.Error("department list by facility failed",
+			zap.String("facility_type_id", facilityTypeID),
+			zap.String("reason", "db_list"),
+			zap.Error(err),
+		)
+		return nil, wrapError.ErrDepartmentsFetchFailed
+	}
+	return toFacilityDepartments(rows), nil
+}
+
+func (DeptService *DepartmentService) FindByOrganisationID(log *zap.Logger, organisationID string) ([]dto.OrganisationDepartment, error) {
+	log = ensureLog(log)
+	organisationID = strings.TrimSpace(organisationID)
+	if _, err := uuid.Parse(organisationID); err != nil {
+		log.Warn("department list by organisation failed", zap.String("reason", "invalid_organisation"))
+		return nil, wrapError.ErrInvalidRequest
+	}
+	rows, err := DeptService.DepRepo.FindByOrganisationID(log, organisationID)
+	if err != nil {
+		log.Error("department list by organisation failed",
+			zap.String("organisation_id", organisationID),
+			zap.String("reason", "db_list"),
+			zap.Error(err),
+		)
+		return nil, wrapError.ErrDepartmentsFetchFailed
+	}
+	return toOrganisationDepartments(rows), nil
+}
+
+// LinkByFacilityTypeID stores every active department of facilityTypeID on the organisation.
+// tx is the caller transaction; nil uses the department database. The caller owns commit and rollback.
+func (DeptService *DepartmentService) LinkByFacilityTypeID(log *zap.Logger, tx *gorm.DB, organisationID, facilityTypeID string) error {
+	log = ensureLog(log)
+	organisationID = strings.TrimSpace(organisationID)
+	facilityTypeID = strings.TrimSpace(facilityTypeID)
+	if _, err := uuid.Parse(organisationID); err != nil {
+		log.Warn("link facility departments failed", zap.String("reason", "invalid_organisation"))
+		return wrapError.ErrInvalidRequest
+	}
+	if _, err := uuid.Parse(facilityTypeID); err != nil {
+		log.Warn("link facility departments failed", zap.String("reason", "invalid_facility_type"))
+		return wrapError.ErrInvalidRequest
+	}
+	if err := DeptService.DepRepo.LinkByFacilityTypeID(log, tx, organisationID, facilityTypeID); err != nil {
+		log.Error("link facility departments failed",
+			zap.String("organisation_id", organisationID),
+			zap.String("facility_type_id", facilityTypeID),
+			zap.String("reason", "db_link"),
+			zap.Error(err),
+		)
+		return err
+	}
+	return nil
+}
+
+func toOrganisationDepartments(rows []LinkedDepartment) []dto.OrganisationDepartment {
+	out := make([]dto.OrganisationDepartment, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, dto.OrganisationDepartment{
+			ID:             row.ID,
+			Name:           row.Name,
+			Description:    row.Description,
+			FacilityTypeID: facilityTypeValue(row.FacilityTypeID),
+			Status:         row.Status,
+		})
+	}
+	return out
+}
+
+func toFacilityDepartments(rows []Department) []dto.FacilityDepartment {
+	out := make([]dto.FacilityDepartment, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, dto.FacilityDepartment{
+			ID:             row.ID,
+			Name:           row.Name,
+			Description:    row.Description,
+			FacilityTypeID: facilityTypeValue(row.FacilityTypeID),
+		})
+	}
+	return out
+}
+
+func facilityTypeValue(id *string) string {
+	if id == nil {
+		return ""
+	}
+	return *id
 }
 
 func (DeptService *DepartmentService) FindDeptByName(log *zap.Logger, organisationID string, name string) (Department, error) {

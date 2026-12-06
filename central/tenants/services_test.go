@@ -151,10 +151,11 @@ func openTestDB(t *testing.T) *gorm.DB {
 
 func validPayload() dto.CreateTenantPayload {
 	return dto.CreateTenantPayload{
-		LegalEntityName: "Acme Health Pvt Ltd",
-		FacilityName:    "Acme Main Campus",
-		HospitalType:    "hospital",
-		FacilityAddress: dto.FacilityAddress{
+		HospitalName:   "Acme Health Pvt Ltd",
+		HospitalType:   "hospital",
+		TenantType:     "private hospital",
+		FacilityTypeID: "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f",
+		OrganisationAddress: dto.OrganisationAddress{
 			Address1: "12 MG Road",
 			Address2: "Near Park",
 			City:     "Bengaluru",
@@ -182,15 +183,21 @@ func TestServiceCreateTenant(t *testing.T) {
 			wantErr:    wrapError.ErrInvalidRequest,
 		},
 		{
-			name:       "missing legal_entity_name",
+			name:       "missing hospital_name",
 			customerID: "cust-1",
-			payload:    dto.CreateTenantPayload{FacilityName: "F", HospitalType: "hospital", FacilityAddress: dto.FacilityAddress{Address1: "A", City: "C", State: "S"}},
+			payload:    dto.CreateTenantPayload{HospitalType: "hospital", OrganisationAddress: dto.OrganisationAddress{Address1: "A", City: "C", State: "S"}},
 			wantErr:    wrapError.ErrInvalidRequest,
 		},
 		{
 			name:       "invalid hospital_type",
 			customerID: "cust-1",
-			payload:    dto.CreateTenantPayload{LegalEntityName: "L", FacilityName: "F", HospitalType: "lab", FacilityAddress: dto.FacilityAddress{Address1: "A", City: "C", State: "S"}},
+			payload:    dto.CreateTenantPayload{HospitalName: "L", HospitalType: "lab", TenantType: "govt hospital", FacilityTypeID: "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f", OrganisationAddress: dto.OrganisationAddress{Address1: "A", City: "C", State: "S"}},
+			wantErr:    wrapError.ErrInvalidRequest,
+		},
+		{
+			name:       "invalid tenant_type",
+			customerID: "cust-1",
+			payload:    dto.CreateTenantPayload{HospitalName: "L", HospitalType: "hospital", TenantType: "trust hospital", FacilityTypeID: "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f", OrganisationAddress: dto.OrganisationAddress{Address1: "A", City: "C", State: "S"}},
 			wantErr:    wrapError.ErrInvalidRequest,
 		},
 		{
@@ -265,10 +272,10 @@ func TestServiceCreateTenant(t *testing.T) {
 			if got.TenantID == "" || got.OrganisationID != "org-99" {
 				t.Fatalf("unexpected result: %+v", got)
 			}
-			if repo.created == nil || repo.created.Status != "pending" {
+			if repo.created == nil || repo.created.Status != "pending" || repo.created.TenantType != "private hospital" {
 				t.Fatalf("expected pending tenant, got %+v", repo.created)
 			}
-			if org.added == nil || !org.added.IsPrimary {
+			if org.added == nil || !org.added.IsPrimary || org.added.FacilityTypeID != tt.payload.FacilityTypeID {
 				t.Fatalf("expected primary org payload, got %+v", org.added)
 			}
 			if binder.boundCustomerID != "cust-1" || binder.boundTenantID != got.TenantID {
@@ -282,7 +289,7 @@ func TestGetTenantByID(t *testing.T) {
 	log := servicetest.NopLogger()
 	repo := &stubTenantRepo{byID: tenants.Tenant{ID: "tenant-1", Name: "Acme", Status: "active"}}
 	org := &stubOrgProvisioner{primary: organisations.Organisation{
-		ID: "org-1", TenantID: "tenant-1", IsPrimary: true, LegalEntityName: "Acme", FacilityName: "Main",
+		ID: "org-1", TenantID: "tenant-1", IsPrimary: true, HospitalName: "Acme",
 	}}
 	svc := tenants.NewTenantService(openTestDB(t), repo, org, &stubCustomerBinder{})
 
@@ -299,16 +306,15 @@ func TestUpdateTenantOrg(t *testing.T) {
 	log := servicetest.NopLogger()
 	repo := &stubTenantRepo{byID: tenants.Tenant{ID: "tenant-1", Name: "Old", Status: "pending"}}
 	org := &stubOrgProvisioner{byID: organisations.Organisation{
-		ID: "org-1", TenantID: "tenant-1", IsPrimary: true, LegalEntityName: "Old", FacilityName: "Old Facility",
+		ID: "org-1", TenantID: "tenant-1", IsPrimary: true, HospitalName: "Old",
 	}}
 	svc := tenants.NewTenantService(openTestDB(t), repo, org, &stubCustomerBinder{})
 
 	got, err := svc.UpdateTenantOrg(log, dto.UpdateTenantOrgPayload{
-		OrganisationID:  "org-1",
-		LegalEntityName: "New Name",
-		FacilityName:    "New Facility",
-		HospitalType:    "clinic",
-		FacilityAddress: dto.FacilityAddress{Address1: "1 Main St", City: "Pune", State: "MH"},
+		OrganisationID:      "org-1",
+		HospitalName:        "New Name",
+		HospitalType:        "clinic",
+		OrganisationAddress: dto.OrganisationAddress{Address1: "1 Main St", City: "Pune", State: "MH"},
 	})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
@@ -316,7 +322,7 @@ func TestUpdateTenantOrg(t *testing.T) {
 	if repo.updates["name"] != "New Name" {
 		t.Fatalf("tenant updates=%v", repo.updates)
 	}
-	if org.updated == nil || org.updated.FacilityName != "New Facility" || org.updated.OrganisationType != "clinic" {
+	if org.updated == nil || org.updated.HospitalName != "New Name" || org.updated.OrganisationType != "clinic" {
 		t.Fatalf("org updated=%+v", org.updated)
 	}
 	if got.Tenant.Name != "New Name" {

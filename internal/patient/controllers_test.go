@@ -2,6 +2,7 @@ package patient_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"hospital-backend/internal/patient"
@@ -15,16 +16,13 @@ import (
 )
 
 const validPatientBody = `{
-	"name":"John Doe",
-	"blood_group":"O+",
-	"address":"123 Main St",
-	"age":"30",
-	"user_id":"user-1",
-	"weight":"70",
+	"fullname":"John Doe",
+	"mobile_no":"9876543210",
+	"city":"Pune",
 	"gender":"male",
-	"organisation_id":"org-1",
-	"email_id":"john@example.com",
-	"mobile_number":"9876543210"
+	"date_of_birth":"1996-01-15",
+	"user_id":"user-1",
+	"organisation_id":"org-1"
 }`
 
 func TestAddGeneralInfoHandler(t *testing.T) {
@@ -41,8 +39,21 @@ func TestAddGeneralInfoHandler(t *testing.T) {
 		},
 		{
 			name:       "missing name",
-			body:       `{"blood_group":"O+","address":"a","age":"30","user_id":"u","weight":"70","gender":"m","organisation_id":"o","email_id":"e@x.com","mobile_number":"9876543210"}`,
+			body:       `{"mobile_no":"9876543210","city":"Pune","gender":"male","date_of_birth":"1996-01-15","user_id":"u","organisation_id":"o"}`,
 			wantStatus: fiber.StatusBadRequest,
+		},
+		{
+			name:       "missing gender",
+			body:       `{"fullname":"John Doe","mobile_no":"9876543210","city":"Pune","date_of_birth":"1996-01-15","user_id":"u","organisation_id":"o"}`,
+			wantStatus: fiber.StatusBadRequest,
+		},
+		{
+			name: "optional fields omitted",
+			body: validPatientBody,
+			setup: func(m *mocks.MockPatientServicer) {
+				m.EXPECT().CreatePatientSrv(gomock.Any(), gomock.Any()).Return("pat-1", nil)
+			},
+			wantStatus: fiber.StatusOK,
 		},
 		{
 			name: "patient already exists",
@@ -253,4 +264,42 @@ func TestDeletePatientHandler(t *testing.T) {
 		Body:   `{"patient_id":"pat-1","organisation_id":"org-1"}`,
 	})
 	controllertest.AssertStatus(t, resp, fiber.StatusOK)
+}
+
+func TestSearchPatients(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	mock := mocks.NewMockPatientServicer(ctrl)
+	mock.EXPECT().Search(gomock.Any(), dto.PatientSearchQuery{
+		OrganisationID: "org-1",
+		FullName:       "Jane",
+		MobileNo:       "98765",
+	}).Return([]dto.PatientSearchHit{{
+		PatientID: "pat-1",
+		FullName:  "Jane Doe",
+		MobileNo:  "9876543210",
+	}}, nil)
+	mock.EXPECT().Search(gomock.Any(), dto.PatientSearchQuery{
+		OrganisationID: "org-1",
+	}).Return(nil, errwrap.ErrInvalidRequest)
+	patientCtrl := patient.NewPatientControllerInterface(mock)
+	app := controllertest.NewApp(t, func(app *fiber.App) {
+		app.Get("/patients/search", patientCtrl.Search)
+	})
+	resp, body := controllertest.Do(t, app, controllertest.Request{
+		Method: http.MethodGet,
+		Path:   "/patients/search?organisation_id=org-1&fullname=Jane&mobile_no=98765",
+	})
+	controllertest.AssertStatus(t, resp, fiber.StatusOK)
+	if !strings.Contains(string(body), `"fullname":"Jane Doe"`) {
+		t.Fatalf("body: %s", body)
+	}
+
+	empty := controllertest.NewApp(t, func(app *fiber.App) {
+		app.Get("/patients/search", patientCtrl.Search)
+	})
+	resp, _ = controllertest.Do(t, empty, controllertest.Request{
+		Method: http.MethodGet,
+		Path:   "/patients/search?organisation_id=org-1",
+	})
+	controllertest.AssertStatus(t, resp, fiber.StatusBadRequest)
 }

@@ -45,7 +45,7 @@ func TestUpFileIncludesFacilityTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(names) != 5 || names[4] != "000005_seed_facility_departments.up.sql" {
+	if len(names) != 14 || names[13] != "000014_appointments_drop_times.up.sql" {
 		t.Fatalf("files: %#v", names)
 	}
 	if migrationVersion(names[0]) != "000001_create_facility_types" {

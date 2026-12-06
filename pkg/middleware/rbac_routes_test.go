@@ -11,6 +11,10 @@ func TestResolveRoutePermission_IntentNotMethod(t *testing.T) {
 	if !ok || module != constants.Patient || action != permissions.View {
 		t.Fatalf("getPatients: got module=%q action=%q ok=%v", module, action, ok)
 	}
+	module, action, ok = ResolveRoutePermission("/api/v1/patients/search")
+	if !ok || module != constants.Patient || action != permissions.View {
+		t.Fatalf("patient search: got module=%q action=%q ok=%v", module, action, ok)
+	}
 
 	module, action, ok = ResolveRoutePermission("/api/v1/employee/addEmployee")
 	if !ok || module != constants.Employee || action != permissions.Create {
@@ -25,6 +29,16 @@ func TestResolveRoutePermission_IntentNotMethod(t *testing.T) {
 	module, action, ok = ResolveRoutePermission("/api/v1/employee/delete")
 	if !ok || module != constants.Employee || action != permissions.Delete {
 		t.Fatalf("employee delete: got module=%q action=%q ok=%v", module, action, ok)
+	}
+
+	module, action, ok = ResolveRoutePermission("/api/v1/department/getdepartmentsbyorganisationId/6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f")
+	if !ok || module != constants.Department || action != permissions.View {
+		t.Fatalf("departments by organisation: got module=%q action=%q ok=%v", module, action, ok)
+	}
+
+	module, action, ok = ResolveRoutePermission("/api/v1/department/getdepartmentsbyfacilitytypeId/6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f")
+	if !ok || module != constants.Department || action != permissions.View {
+		t.Fatalf("departments by facility: got module=%q action=%q ok=%v", module, action, ok)
 	}
 
 	module, action, ok = ResolveRoutePermission("/api/v1/patients/getpatientByID/abc-123")
@@ -74,6 +88,12 @@ func TestResolveRoutePermission_IntentNotMethod(t *testing.T) {
 func TestIsPublicRoute(t *testing.T) {
 	if !IsPublicRoute("/api/v1/authentication/login") {
 		t.Fatal("login should be public")
+	}
+	if !IsPublicRoute("/api/v1/authentication/loginwithotp") {
+		t.Fatal("loginwithotp should be public")
+	}
+	if !IsPublicRoute("/api/v1/authentication/verifyotp") {
+		t.Fatal("verifyotp should be public")
 	}
 	if !IsPublicRoute("/api/v1/authentication/requestPasswordReset") {
 		t.Fatal("requestPasswordReset should be public")

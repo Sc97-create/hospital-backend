@@ -4,6 +4,9 @@ import (
 	"strings"
 
 	"hospital-backend/pkg/constants"
+	wrapError "hospital-backend/shared/error"
+
+	"github.com/google/uuid"
 )
 
 var allowedOrganisationTypes = map[string]struct{}{
@@ -25,4 +28,19 @@ func isAllowedOrganisationType(v string) bool {
 func isAllowedOrganisationStatus(v string) bool {
 	_, ok := allowedOrganisationStatuses[strings.ToLower(strings.TrimSpace(v))]
 	return ok
+}
+
+func validFacilityTypeID(raw string, required bool) (string, error) {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		if required {
+			return "", wrapError.ErrInvalidRequest
+		}
+		return "", nil
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return "", wrapError.ErrInvalidRequest
+	}
+	return parsed.String(), nil
 }

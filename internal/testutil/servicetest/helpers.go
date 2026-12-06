@@ -41,6 +41,8 @@ func ValidPatientInfo() patientdto.PatientInfo {
 		Gender:         "female",
 		EmailID:        "jane@example.com",
 		MobileNumber:   "9876543210",
+		City:           "Pune",
+		DateOfBirth:    "1996-01-15",
 		OrganisationID: "org-1",
 		BloodGroup:     "O+",
 		Address:        "123 Main St",
@@ -54,10 +56,9 @@ func ValidAppointmentPayload() apptdto.NewApptmnt {
 		UserID:          "user-1",
 		OrganisationID:  "org-1",
 		DoctorID:        "doc-1",
-		StartTime:       future + "T09:00:00Z",
-		EndTime:         future + "T09:30:00Z",
 		AppointmentDate: future,
-		ReasonForVisit:  "consultation",
+		AppointmentType: "consultation",
+		ReasonForVisit:  "opd",
 	}
 }
 
@@ -249,8 +250,8 @@ func ValidSupplierCreateRequest() meddto.Supplier {
 func ValidOrganisationPayload() orgdto.OrganisationPayload {
 	return orgdto.OrganisationPayload{
 		TenantID:         "tenant-1",
-		LegalEntityName:  "City Hospital LLC",
+		HospitalName:     "City Hospital LLC",
 		OrganisationType: "hospital",
-		FacilityName:     "City Hospital",
+		FacilityTypeID:   "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f",
 	}
 }

@@ -746,6 +746,18 @@ func isFreeTrialPlan(plan plans.Plan) bool {
 	return strings.EqualFold(strings.TrimSpace(plan.Name), plans.PlanNameFreeTrial)
 }
 
+// NewFreeTrial builds an active 7-day trial subscription for tenantID.
+// The caller inserts the row and owns the transaction. Paid signup stays on CreateSubscription.
+func NewFreeTrial(plan plans.Plan, tenantID string) (Subscription, error) {
+	if !isFreeTrialPlan(plan) {
+		return Subscription{}, wrapError.ErrInvalidRequest
+	}
+	return buildSubscription(plan, dto.CreateSubscriptionPayload{
+		TenantID: tenantID,
+		PlanID:   plan.ID,
+	}), nil
+}
+
 // totalSubscriptionPrice multiplies the monthly unit by billing months.
 // Unit price prefers payload price; otherwise plan monthly price after discount %.
 func totalSubscriptionPrice(plan plans.Plan, payloadPrice float64, months int) float64 {

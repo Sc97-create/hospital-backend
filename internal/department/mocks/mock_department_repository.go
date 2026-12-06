@@ -94,6 +94,20 @@ func (m *MockDepartmentRepository) FindByID(log *zap.Logger, id string) (departm
 	return ret0, ret1
 }
 
+// LinkByFacilityTypeID mocks base method.
+func (m *MockDepartmentRepository) LinkByFacilityTypeID(log *zap.Logger, tx *gorm.DB, organisationID, facilityTypeID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LinkByFacilityTypeID", log, tx, organisationID, facilityTypeID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// LinkByFacilityTypeID indicates an expected call of LinkByFacilityTypeID.
+func (mr *MockDepartmentRepositoryMockRecorder) LinkByFacilityTypeID(log, tx, organisationID, facilityTypeID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LinkByFacilityTypeID", reflect.TypeOf((*MockDepartmentRepository)(nil).LinkByFacilityTypeID), log, tx, organisationID, facilityTypeID)
+}
+
 // LinkByNames mocks base method.
 func (m *MockDepartmentRepository) LinkByNames(log *zap.Logger, tx *gorm.DB, organisationID string, names []string) error {
 	m.ctrl.T.Helper()
@@ -142,6 +156,36 @@ func (m *MockDepartmentRepository) FindDeptID(log *zap.Logger, organisationID st
 func (mr *MockDepartmentRepositoryMockRecorder) FindDeptID(log, organisationID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindDeptID", reflect.TypeOf((*MockDepartmentRepository)(nil).FindDeptID), log, organisationID)
+}
+
+// FindByOrganisationID mocks base method.
+func (m *MockDepartmentRepository) FindByOrganisationID(log *zap.Logger, organisationID string) ([]department.LinkedDepartment, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindByOrganisationID", log, organisationID)
+	ret0, _ := ret[0].([]department.LinkedDepartment)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindByOrganisationID indicates an expected call of FindByOrganisationID.
+func (mr *MockDepartmentRepositoryMockRecorder) FindByOrganisationID(log, organisationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByOrganisationID", reflect.TypeOf((*MockDepartmentRepository)(nil).FindByOrganisationID), log, organisationID)
+}
+
+// FindByFacilityTypeID mocks base method.
+func (m *MockDepartmentRepository) FindByFacilityTypeID(log *zap.Logger, facilityTypeID string) ([]department.Department, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindByFacilityTypeID", log, facilityTypeID)
+	ret0, _ := ret[0].([]department.Department)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindByFacilityTypeID indicates an expected call of FindByFacilityTypeID.
+func (mr *MockDepartmentRepositoryMockRecorder) FindByFacilityTypeID(log, facilityTypeID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByFacilityTypeID", reflect.TypeOf((*MockDepartmentRepository)(nil).FindByFacilityTypeID), log, facilityTypeID)
 }
 
 // FindMany mocks base method.

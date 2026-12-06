@@ -18,6 +18,7 @@ type IPatientController interface {
 	Update(c *fiber.Ctx) (err error)
 	Delete(c *fiber.Ctx) (err error)
 	Find(c *fiber.Ctx) (err error)
+	Search(c *fiber.Ctx) (err error)
 	GetPatientByID(c *fiber.Ctx) (err error)
 }
 
@@ -27,6 +28,7 @@ type PatientServicer interface {
 	Disable(log *zap.Logger, patientID, organisationID, updatedBy string) error
 	FindOne(log *zap.Logger, id string) (dto.PatientResponse, error)
 	FindMany(log *zap.Logger, req dto.PatientListReq) ([]dto.PatientResponse, int64, error)
+	Search(log *zap.Logger, query dto.PatientSearchQuery) ([]dto.PatientSearchHit, error)
 }
 
 type PatientController struct {
@@ -220,47 +222,82 @@ func (p *PatientController) wrapUpdateError(c *fiber.Ctx, err error) error {
 }
 
 func (p *PatientController) ToPatientModel(params *params.Payload) (payloadModel dto.PatientInfo, field string, err error) {
-	payloadModel.Name, err = params.Getstring("name")
-	if err != nil {
-		return payloadModel, "name", err
+	payloadModel.Name = firstString(params, "fullname", "name")
+	if strings.TrimSpace(payloadModel.Name) == "" {
+		return payloadModel, "fullname", errors.New("required payload is missing")
 	}
-	payloadModel.BloodGroup, err = params.Getstring("blood_group")
-	if err != nil {
-		return payloadModel, "blood_group", err
+	payloadModel.MobileNumber = firstString(params, "mobile_no", "mobile_number")
+	if strings.TrimSpace(payloadModel.MobileNumber) == "" {
+		return payloadModel, "mobile_no", errors.New("required payload is missing")
 	}
-	payloadModel.Address, err = params.Getstring("address")
-	if err != nil {
-		return payloadModel, "address", err
+	payloadModel.City = strings.TrimSpace(optionalString(params, "city"))
+	if payloadModel.City == "" {
+		return payloadModel, "city", errors.New("required payload is missing")
 	}
-	payloadModel.Age, err = params.Getstring("age")
-	if err != nil {
-		return payloadModel, "age", err
+	payloadModel.DateOfBirth = strings.TrimSpace(optionalString(params, "date_of_birth"))
+	if payloadModel.DateOfBirth == "" {
+		return payloadModel, "date_of_birth", errors.New("required payload is missing")
 	}
-	payloadModel.UserID, err = params.Getstring("user_id")
-	if err != nil {
-		return payloadModel, "user_id", err
-	}
-	payloadModel.Weight, err = params.Getstring("weight")
-	if err != nil {
-		return payloadModel, "weight", err
-	}
-	payloadModel.Gender, err = params.Getstring("gender")
-	if err != nil {
-		return payloadModel, "gender", err
+	payloadModel.Gender = strings.TrimSpace(optionalString(params, "gender"))
+	if payloadModel.Gender == "" {
+		return payloadModel, "gender", errors.New("required payload is missing")
 	}
 	payloadModel.OrganisationID, err = params.Getstring("organisation_id")
 	if err != nil {
 		return payloadModel, "organisation_id", err
 	}
-	payloadModel.EmailID, err = params.Getstring("email_id")
+	payloadModel.UserID, err = params.Getstring("user_id")
 	if err != nil {
-		return payloadModel, "email_id", err
+		return payloadModel, "user_id", err
 	}
-	payloadModel.MobileNumber, err = params.Getstring("mobile_number")
-	if err != nil {
-		return payloadModel, "mobile_number", err
-	}
+	payloadModel.EmailID = optionalString(params, "email_id")
+	payloadModel.PolicyNumber = optionalString(params, "policy_number")
+	payloadModel.Address = optionalString(params, "address")
+	payloadModel.PhotoLink = optionalString(params, "photo_link")
+	payloadModel.Age = optionalString(params, "age")
+	payloadModel.Weight = optionalString(params, "weight")
+	payloadModel.BloodGroup = optionalString(params, "blood_group")
 	return payloadModel, "", nil
+}
+
+func firstString(payload *params.Payload, keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(optionalString(payload, key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func (p *PatientController) Search(c *fiber.Ctx) error {
+	logger := middleware.GetLogger(c)
+	query := dto.PatientSearchQuery{
+		OrganisationID: strings.TrimSpace(c.Query("organisation_id")),
+		FullName:       strings.TrimSpace(c.Query("fullname")),
+		MobileNo:       strings.TrimSpace(c.Query("mobile_no")),
+		EmailID:        strings.TrimSpace(c.Query("email_id")),
+	}
+	logger.Info("patient search attempt",
+		zap.Bool("has_fullname", query.FullName != ""),
+		zap.Bool("has_mobile", query.MobileNo != ""),
+		zap.Bool("has_email", query.EmailID != ""),
+	)
+	hits, err := p.PatientService.Search(logger, query)
+	if err != nil {
+		status := fiber.StatusInternalServerError
+		if errors.Is(err, errwrap.ErrInvalidRequest) {
+			status = fiber.StatusBadRequest
+		}
+		return errwrap.Wrap(err, c, status)
+	}
+	if hits == nil {
+		hits = []dto.PatientSearchHit{}
+	}
+	return c.Status(fiber.StatusOK).JSON(dto.PatientSearchResponse{
+		Data:  hits,
+		Total: len(hits),
+		Code:  200,
+	})
 }
 
 func (p *PatientController) GetPatientByID(c *fiber.Ctx) (err error) {

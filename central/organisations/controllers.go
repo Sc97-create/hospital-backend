@@ -170,13 +170,13 @@ func bindAddPayload(c *fiber.Ctx) (dto.OrganisationPayload, error) {
 	if payload.TenantID, err = requiredString(p, "tenant_id"); err != nil {
 		return payload, err
 	}
-	if payload.LegalEntityName, err = requiredString(p, "legal_entity_name"); err != nil {
+	if payload.HospitalName, err = requiredString(p, "hospital_name"); err != nil {
 		return payload, err
 	}
 	if payload.OrganisationType, err = requiredString(p, "organisation_type"); err != nil {
 		return payload, err
 	}
-	if payload.FacilityName, err = requiredString(p, "facility_name"); err != nil {
+	if payload.FacilityTypeID, err = requiredString(p, "facility_type_id"); err != nil {
 		return payload, err
 	}
 	payload.RegistrationNo, _ = p.Getstring("registration_no")
@@ -204,9 +204,9 @@ func bindUpdatePayload(c *fiber.Ctx) (dto.OrganisationPayload, error) {
 	if payload.OrganisationID, err = requiredString(p, "organisation_id"); err != nil {
 		return payload, err
 	}
-	payload.LegalEntityName, _ = p.Getstring("legal_entity_name")
+	payload.HospitalName, _ = p.Getstring("hospital_name")
 	payload.OrganisationType, _ = p.Getstring("organisation_type")
-	payload.FacilityName, _ = p.Getstring("facility_name")
+	payload.FacilityTypeID, _ = p.Getstring("facility_type_id")
 	payload.RegistrationNo, _ = p.Getstring("registration_no")
 	payload.LicenseNumber, _ = p.Getstring("license_number")
 	payload.GSTIN, _ = p.Getstring("gstin")

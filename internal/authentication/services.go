@@ -53,6 +53,7 @@ type UserService struct {
 	RolePermissionSvc RolePermissionServicer
 	Notifications     NotificationEnqueuer
 	cfg               *config.Config
+	loginCodes        *loginCodeStore
 }
 
 func NewService(repo UserRepository, jwtService JwtServicer, rolePermSvc RolePermissionServicer, notifications NotificationEnqueuer, cfg *config.Config) *UserService {
@@ -62,6 +63,7 @@ func NewService(repo UserRepository, jwtService JwtServicer, rolePermSvc RolePer
 		RolePermissionSvc: rolePermSvc,
 		Notifications:     notifications,
 		cfg:               cfg,
+		loginCodes:        newLoginCodeStore(),
 	}
 }
 
@@ -113,63 +115,16 @@ func (a *UserService) Login(log *zap.Logger, L dto.LoginUser) (dto.LoginResponse
 		return dto.LoginResponse{}, wrapError.ErrInvalidCredentials
 	}
 
-	token, err := a.JwtService.AccessToken(user.ID, user.OrganisationID)
-	if err != nil {
-		log.Error("login failed",
-			zap.String("user_id", user.ID),
-			zap.String("reason", "access_token"),
-			zap.Error(err),
-		)
-		return dto.LoginResponse{}, wrapError.ErrLoginFailed
-	}
+	return a.issueLoginSession(log, user, passwordCleared)
+}
 
-	refreshID, err := a.JwtService.FindIDByUserID(user.ID)
+func (a *UserService) issueLoginSession(log *zap.Logger, user *employee.User, passwordCleared bool) (dto.LoginResponse, error) {
+	tokens, err := a.issueLoginTokens(log, user)
 	if err != nil {
-		log.Error("login failed",
-			zap.String("user_id", user.ID),
-			zap.String("reason", "refresh_token"),
-			zap.Error(err),
-		)
-		return dto.LoginResponse{}, wrapError.ErrLoginFailed
+		return dto.LoginResponse{}, err
 	}
-
-	var refreshToken string
-	refreshAction := "create"
-	if refreshID != "" {
-		refreshAction = "update"
-		refreshToken, err = a.JwtService.UpdateRefreshToken(refreshID, user.ID, user.OrganisationID)
-		if err != nil {
-			log.Error("login failed",
-				zap.String("user_id", user.ID),
-				zap.String("reason", "refresh_token"),
-				zap.Error(err),
-			)
-			return dto.LoginResponse{}, wrapError.ErrLoginFailed
-		}
-	} else {
-		claims, err := a.JwtService.RefreshToken(user.OrganisationID, user.ID, "")
-		if err != nil {
-			log.Error("login failed",
-				zap.String("user_id", user.ID),
-				zap.String("reason", "refresh_token"),
-				zap.Error(err),
-			)
-			return dto.LoginResponse{}, wrapError.ErrLoginFailed
-		}
-		err = a.JwtService.InsertRefreshToken(claims.RefereshToken, claims.ExpiresAt, user.ID, claims.JTI)
-		if err != nil {
-			log.Error("login failed",
-				zap.String("user_id", user.ID),
-				zap.String("reason", "refresh_token"),
-				zap.Error(err),
-			)
-			return dto.LoginResponse{}, wrapError.ErrLoginFailed
-		}
-		refreshToken = claims.RefereshToken
-	}
-
-	err = a.Repo.UpdateLastLoginAttempt(log, user.ID, user.LastLoginAttempt+1)
-	if err != nil {
+	token, refreshToken, refreshAction := tokens.access, tokens.refresh, tokens.action
+	if err = a.Repo.UpdateLastLoginAttempt(log, user.ID, user.LastLoginAttempt+1); err != nil {
 		log.Error("login failed",
 			zap.String("user_id", user.ID),
 			zap.String("reason", "last_login_update"),
@@ -177,29 +132,72 @@ func (a *UserService) Login(log *zap.Logger, L dto.LoginUser) (dto.LoginResponse
 		)
 		return dto.LoginResponse{}, wrapError.ErrLoginFailed
 	}
-
+	access, err := a.loadRoleAccess(log, user.RoleID)
+	if err != nil {
+		return dto.LoginResponse{}, err
+	}
 	log.Info("login success",
 		zap.String("user_id", user.ID),
 		zap.String("role_id", user.RoleID),
 		zap.String("refresh_action", refreshAction),
 	)
+	return dto.LoginResponse{
+		UserID:          user.ID,
+		Token:           token,
+		RefreshToken:    refreshToken,
+		OrganisationID:  user.OrganisationID,
+		RoleID:          user.RoleID,
+		IsAdmin:         access.IsAdmin,
+		Permissions:     access.Permissions,
+		PasswordCleared: passwordCleared,
+		Message:         "Login successful",
+	}, nil
+}
 
-	access, err := a.loadRoleAccess(log, user.RoleID)
+type loginTokens struct {
+	access  string
+	refresh string
+	action  string
+}
+
+func (a *UserService) issueLoginTokens(log *zap.Logger, user *employee.User) (loginTokens, error) {
+	token, err := a.JwtService.AccessToken(user.ID, user.OrganisationID)
 	if err != nil {
-		return dto.LoginResponse{}, err
+		log.Error("login failed", zap.String("user_id", user.ID), zap.String("reason", "access_token"), zap.Error(err))
+		return loginTokens{}, wrapError.ErrLoginFailed
 	}
+	refreshToken, action, err := a.issueRefreshToken(log, user)
+	if err != nil {
+		return loginTokens{}, err
+	}
+	return loginTokens{access: token, refresh: refreshToken, action: action}, nil
+}
 
-	response := dto.LoginResponse{}
-	response.UserID = user.ID
-	response.Token = token
-	response.RefreshToken = refreshToken
-	response.OrganisationID = user.OrganisationID
-	response.RoleID = user.RoleID
-	response.IsAdmin = access.IsAdmin
-	response.Permissions = access.Permissions
-	response.PasswordCleared = passwordCleared
-	response.Message = "Login successful"
-	return response, nil
+func (a *UserService) issueRefreshToken(log *zap.Logger, user *employee.User) (string, string, error) {
+	refreshID, err := a.JwtService.FindIDByUserID(user.ID)
+	if err != nil {
+		log.Error("login failed", zap.String("user_id", user.ID), zap.String("reason", "refresh_token"), zap.Error(err))
+		return "", "", wrapError.ErrLoginFailed
+	}
+	if refreshID != "" {
+		refreshToken, err := a.JwtService.UpdateRefreshToken(refreshID, user.ID, user.OrganisationID)
+		if err != nil {
+			log.Error("login failed", zap.String("user_id", user.ID), zap.String("reason", "refresh_token"), zap.Error(err))
+			return "", "", wrapError.ErrLoginFailed
+		}
+		return refreshToken, "update", nil
+	}
+	claims, err := a.JwtService.RefreshToken(user.OrganisationID, user.ID, "")
+	if err != nil {
+		log.Error("login failed", zap.String("user_id", user.ID), zap.String("reason", "refresh_token"), zap.Error(err))
+		return "", "", wrapError.ErrLoginFailed
+	}
+	err = a.JwtService.InsertRefreshToken(claims.RefereshToken, claims.ExpiresAt, user.ID, claims.JTI)
+	if err != nil {
+		log.Error("login failed", zap.String("user_id", user.ID), zap.String("reason", "refresh_token"), zap.Error(err))
+		return "", "", wrapError.ErrLoginFailed
+	}
+	return claims.RefereshToken, "create", nil
 }
 
 func (a *UserService) loadRoleAccess(log *zap.Logger, roleID string) (rpdto.RoleAccess, error) {

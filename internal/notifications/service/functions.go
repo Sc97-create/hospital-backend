@@ -103,11 +103,8 @@ func parseEmployeeEvent(v map[string]interface{}) dto.NotificationModel {
 func parseClinicalEvent(v map[string]interface{}) dto.NotificationModel {
 	var notificationData dto.NotificationModel
 	appointmentDate, _ := v["appointment_date"].(time.Time)
-	startTime, _ := v["start_time"].(time.Time)
-	endTime, _ := v["end_time"].(time.Time)
 	notificationData.AppointmentCode, _ = v["appointment_code"].(string)
 	notificationData.AppointmentDate = appointmentDate.Format("02 Jan 2006")
-	notificationData.AppointmentTime = fmt.Sprintf("%s - %s", startTime.Format("03:04 PM"), endTime.Format("03:04 PM"))
 	notificationData.DoctorName, _ = v["doctor_name"].(string)
 	notificationData.HospitalName, _ = v["hospital_name"].(string)
 	notificationData.PatientName, _ = v["patient_name"].(string)

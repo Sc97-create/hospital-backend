@@ -9,21 +9,22 @@ import (
 
 // Organisation is the central-db facility record (one hospital per org).
 type Organisation struct {
-	ID               string      `json:"id" gorm:"type:uuid;primaryKey"`
-	TenantID         string      `json:"tenant_id" gorm:"type:uuid;index"`
-	IsPrimary        bool        `json:"is_primary" gorm:"column:is_primary;default:false"`
-	LegalEntityName  string      `json:"legal_entity_name" gorm:"type:varchar(255)"`
-	OrganisationType string      `json:"organisation_type" gorm:"type:text"`
-	FacilityName     string      `json:"facility_name" gorm:"type:varchar(255)"`
-	RegistrationNo   string      `json:"registration_no" gorm:"type:varchar(100)"`
-	LicenseNumber    string      `json:"license_number" gorm:"type:varchar(100)"`
-	LicenseExpiry    *time.Time  `json:"license_expiry" gorm:"type:date"`
-	GSTIN            string      `json:"gstin" gorm:"type:varchar(20)"`
-	Address          Address     `json:"address" gorm:"type:jsonb"`
-	DataSharing      DataSharing `json:"data_sharing" gorm:"type:jsonb"`
-	Status           string      `json:"status" gorm:"type:text;default:'active'"`
-	CreatedAt        time.Time   `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt        time.Time   `json:"updated_at" gorm:"autoUpdateTime"`
+	ID               string       `json:"id" gorm:"type:uuid;primaryKey"`
+	TenantID         string       `json:"tenant_id" gorm:"type:uuid;index"`
+	IsPrimary        bool         `json:"is_primary" gorm:"column:is_primary;default:false"`
+	HospitalName     string       `json:"hospital_name" gorm:"column:hospital_name;type:varchar(255)"`
+	OrganisationType string       `json:"organisation_type" gorm:"type:text"`
+	FacilityTypeID   *string      `json:"facility_type_id" gorm:"column:facility_type_id;type:uuid"`
+	RegistrationNo   string       `json:"registration_no" gorm:"type:varchar(100)"`
+	LicenseNumber    string       `json:"license_number" gorm:"type:varchar(100)"`
+	LicenseExpiry    *time.Time   `json:"license_expiry" gorm:"type:date"`
+	GSTIN            string       `json:"gstin" gorm:"type:varchar(20)"`
+	Pincode          string       `json:"pincode" gorm:"type:varchar(6)"`
+	Address          *Address     `json:"address,omitempty" gorm:"type:jsonb"`
+	DataSharing      *DataSharing `json:"data_sharing,omitempty" gorm:"type:jsonb"`
+	Status           string       `json:"status" gorm:"type:text;default:'active'"`
+	CreatedAt        time.Time    `json:"created_at" gorm:"autoCreateTime"`
+	UpdatedAt        time.Time    `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
 func (Organisation) TableName() string {

@@ -81,6 +81,21 @@ func (m *MockPatientServicer) FindOne(log *zap.Logger, id string) (dto.PatientRe
 	return ret0, ret1
 }
 
+// Search mocks base method.
+func (m *MockPatientServicer) Search(log *zap.Logger, query dto.PatientSearchQuery) ([]dto.PatientSearchHit, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Search", log, query)
+	ret0, _ := ret[0].([]dto.PatientSearchHit)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Search indicates an expected call of Search.
+func (mr *MockPatientServicerMockRecorder) Search(log, query any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Search", reflect.TypeOf((*MockPatientServicer)(nil).Search), log, query)
+}
+
 // FindOne indicates an expected call of FindOne.
 func (mr *MockPatientServicerMockRecorder) FindOne(log, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()

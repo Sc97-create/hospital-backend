@@ -538,3 +538,14 @@ Prefer explicit SQL migration scripts for renames/backfills; do not rely on Auto
 4. Should `code` (public hospital code) be kept for integrations?
 5. Package name for catalog: `orgservice` vs `servicecatalog` (avoid colliding with `*Service` types)?
 6. When should billing start resolving consultation amount from `services`?
+
+---
+
+## 15. Manual check (16 Nov 2026)
+
+Checked locally. Persistence matches what was submitted.
+
+- Customer account created and login works.
+- Tenant and organisation created with the required details.
+- Login completed after that setup.
+- Database rows for the customer, tenant, and organisation were checked and saved as expected.

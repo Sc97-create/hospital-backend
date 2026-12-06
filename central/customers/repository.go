@@ -5,41 +5,63 @@ import (
 	"strings"
 	"time"
 
+	wrapError "hospital-backend/shared/error"
+
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
-var ErrCustomerNotFound = errors.New("customer not found")
+// ErrCustomerNotFound is the repository miss signal. Callers map it to the shared domain error.
+var ErrCustomerNotFound = wrapError.ErrCustomerNotFound
 
 type CustomerRepository interface {
-	Create(log *zap.Logger, customer Customer) error
-	ExistsByWorkEmail(log *zap.Logger, workEmail string) (bool, error)
+	Create(log *zap.Logger, tx *gorm.DB, customer Customer) error
+	ExistsByWorkEmail(log *zap.Logger, tx *gorm.DB, workEmail string) (bool, error)
+	ExistsByMobile(log *zap.Logger, tx *gorm.DB, mobile string) (bool, error)
 	GetByID(log *zap.Logger, customerID string) (Customer, error)
 	GetByWorkEmail(log *zap.Logger, workEmail string) (Customer, error)
 	GetByTenantID(log *zap.Logger, tenantID string) (Customer, error)
 	MarkEmailVerified(log *zap.Logger, customerID string, verifiedAt time.Time) error
 	BindTenantID(log *zap.Logger, tx *gorm.DB, customerID, tenantID string) error
 
-	CreateSignupCode(log *zap.Logger, code SignupCode) error
+	CreateSignupCode(log *zap.Logger, tx *gorm.DB, code SignupCode) error
 	FindActiveSignupCode(log *zap.Logger, userID, code string) (SignupCode, error)
 	MarkSignupCodeVerified(log *zap.Logger, codeID string, verifiedAt time.Time) error
 }
 
-func (r *CustomerRepo) Create(log *zap.Logger, customer Customer) error {
+func (r *CustomerRepo) conn(tx *gorm.DB) *gorm.DB {
+	if tx != nil {
+		return tx
+	}
+	return r.db
+}
+
+func (r *CustomerRepo) Create(log *zap.Logger, tx *gorm.DB, customer Customer) error {
 	log = ensureLog(log)
-	if err := r.db.Create(&customer).Error; err != nil {
+	if err := r.conn(tx).Create(&customer).Error; err != nil {
 		log.Error("customer repo error", zap.String("op", "Create"), zap.Error(err))
 		return err
 	}
 	return nil
 }
 
-func (r *CustomerRepo) ExistsByWorkEmail(log *zap.Logger, workEmail string) (bool, error) {
+func (r *CustomerRepo) ExistsByWorkEmail(log *zap.Logger, tx *gorm.DB, workEmail string) (bool, error) {
 	log = ensureLog(log)
 	var count int64
-	err := r.db.Model(&Customer{}).Where("work_email = ?", strings.ToLower(workEmail)).Count(&count).Error
+	err := r.conn(tx).Model(&Customer{}).Where("work_email = ?", strings.ToLower(workEmail)).Count(&count).Error
 	if err != nil {
 		log.Error("customer repo error", zap.String("op", "ExistsByWorkEmail"), zap.Error(err))
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (r *CustomerRepo) ExistsByMobile(log *zap.Logger, tx *gorm.DB, mobile string) (bool, error) {
+	log = ensureLog(log)
+	var count int64
+	err := r.conn(tx).Model(&Customer{}).Where("mobile_no = ?", strings.TrimSpace(mobile)).Count(&count).Error
+	if err != nil {
+		log.Error("customer repo error", zap.String("op", "ExistsByMobile"), zap.Error(err))
 		return false, err
 	}
 	return count > 0, nil
@@ -128,9 +150,9 @@ func (r *CustomerRepo) BindTenantID(log *zap.Logger, tx *gorm.DB, customerID, te
 	return nil
 }
 
-func (r *CustomerRepo) CreateSignupCode(log *zap.Logger, code SignupCode) error {
+func (r *CustomerRepo) CreateSignupCode(log *zap.Logger, tx *gorm.DB, code SignupCode) error {
 	log = ensureLog(log)
-	if err := r.db.Create(&code).Error; err != nil {
+	if err := r.conn(tx).Create(&code).Error; err != nil {
 		log.Error("customer repo error", zap.String("op", "CreateSignupCode"), zap.Error(err))
 		return err
 	}

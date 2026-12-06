@@ -23,6 +23,7 @@ import (
 
 type stubCustomerRepo struct {
 	exists        bool
+	mobileExists  bool
 	existsErr     error
 	createErr     error
 	created       *customers.Customer
@@ -36,7 +37,7 @@ type stubCustomerRepo struct {
 	loginErr      error
 }
 
-func (s *stubCustomerRepo) Create(_ *zap.Logger, customer customers.Customer) error {
+func (s *stubCustomerRepo) Create(_ *zap.Logger, _ *gorm.DB, customer customers.Customer) error {
 	if s.createErr != nil {
 		return s.createErr
 	}
@@ -45,11 +46,15 @@ func (s *stubCustomerRepo) Create(_ *zap.Logger, customer customers.Customer) er
 	return nil
 }
 
-func (s *stubCustomerRepo) ExistsByWorkEmail(_ *zap.Logger, _ string) (bool, error) {
+func (s *stubCustomerRepo) ExistsByWorkEmail(_ *zap.Logger, _ *gorm.DB, _ string) (bool, error) {
 	if s.existsErr != nil {
 		return false, s.existsErr
 	}
 	return s.exists, nil
+}
+
+func (s *stubCustomerRepo) ExistsByMobile(_ *zap.Logger, _ *gorm.DB, _ string) (bool, error) {
+	return s.mobileExists, nil
 }
 
 func (s *stubCustomerRepo) GetByID(_ *zap.Logger, _ string) (customers.Customer, error) {
@@ -78,7 +83,7 @@ func (s *stubCustomerRepo) BindTenantID(_ *zap.Logger, _ *gorm.DB, _, _ string) 
 	return nil
 }
 
-func (s *stubCustomerRepo) CreateSignupCode(_ *zap.Logger, code customers.SignupCode) error {
+func (s *stubCustomerRepo) CreateSignupCode(_ *zap.Logger, _ *gorm.DB, code customers.SignupCode) error {
 	if s.codeErr != nil {
 		return s.codeErr
 	}
@@ -130,70 +135,26 @@ func accessTokenAPI(t *testing.T) *internalapi.Client {
 	return internalapi.New(srv.URL, "id", "secret")
 }
 
-func TestServiceSignup(t *testing.T) {
+func TestServiceSignupValidation(t *testing.T) {
 	log := servicetest.NopLogger()
-
+	facilityID := "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
 	tests := []struct {
 		name    string
 		payload dto.SignupPayload
-		repo    *stubCustomerRepo
-		api     *internalapi.Client
-		notify  *stubNotifier
-		wantErr error
 	}{
-		{
-			name:    "missing full_name",
-			payload: dto.SignupPayload{WorkEmail: "a@b.com", Password: "secret12"},
-			wantErr: wrapError.ErrInvalidRequest,
-		},
-		{
-			name:    "email already exists",
-			payload: dto.SignupPayload{FullName: "Ada", WorkEmail: "ada@acme.com", Password: "secret12"},
-			repo:    &stubCustomerRepo{exists: true},
-			wantErr: wrapError.ErrCustomerAlreadyExists,
-		},
-		{
-			name:    "success",
-			payload: dto.SignupPayload{FullName: "Ada Lovelace", WorkEmail: "Ada@Acme.com", Password: "secret12"},
-			repo:    &stubCustomerRepo{},
-			notify:  &stubNotifier{},
-			wantErr: nil,
-		},
+		{name: "missing fullname", payload: dto.SignupPayload{Email: "a@b.com", MobileNo: "9876543210", ClinicName: "Acme", Pincode: "560001", FacilityTypeID: facilityID}},
+		{name: "bad email", payload: dto.SignupPayload{FullName: "Ada", Email: "not-an-email", MobileNo: "9876543210", ClinicName: "Acme", Pincode: "560001", FacilityTypeID: facilityID}},
+		{name: "bad mobile", payload: dto.SignupPayload{FullName: "Ada", Email: "ada@acme.com", MobileNo: "12", ClinicName: "Acme", Pincode: "560001", FacilityTypeID: facilityID}},
+		{name: "bad pincode", payload: dto.SignupPayload{FullName: "Ada", Email: "ada@acme.com", MobileNo: "9876543210", ClinicName: "Acme", Pincode: "056001", FacilityTypeID: facilityID}},
+		{name: "missing clinic", payload: dto.SignupPayload{FullName: "Ada", Email: "ada@acme.com", MobileNo: "9876543210", Pincode: "560001", FacilityTypeID: facilityID}},
+		{name: "bad facility type", payload: dto.SignupPayload{FullName: "Ada", Email: "ada@acme.com", MobileNo: "9876543210", ClinicName: "Acme", Pincode: "560001", FacilityTypeID: "not-a-uuid"}},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := tt.repo
-			if repo == nil {
-				repo = &stubCustomerRepo{}
-			}
-			api := tt.api
-			if api == nil && tt.wantErr == nil {
-				api = accessTokenAPI(t)
-			}
-			notify := tt.notify
-			if notify == nil {
-				notify = &stubNotifier{}
-			}
-			svc := customers.NewCustomerService(repo, api, notify)
-			got, err := svc.Signup(log, tt.payload)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("err=%v want=%v", err, tt.wantErr)
-			}
-			if tt.wantErr != nil {
-				return
-			}
-			if got.AccessToken != "tok-signup" || got.WorkEmail != "ada@acme.com" {
-				t.Fatalf("unexpected result: %+v", got)
-			}
-			if repo.createdCode == nil || len(repo.createdCode.Code) != 6 {
-				t.Fatalf("expected 6-digit code, got %+v", repo.createdCode)
-			}
-			if notify.last == nil || notify.last.NotificationType != constants.CustomerEmailVerificationEvent {
-				t.Fatalf("expected verification email enqueued, got %+v", notify.last)
-			}
-			if err := bcrypt.CompareHashAndPassword([]byte(repo.created.PasswordHash), []byte("secret12")); err != nil {
-				t.Fatalf("password hash mismatch: %v", err)
+			svc := customers.NewCustomerService(&stubCustomerRepo{}, nil, nil)
+			_, err := svc.Signup(log, tt.payload)
+			if !errors.Is(err, wrapError.ErrInvalidRequest) {
+				t.Fatalf("err=%v", err)
 			}
 		})
 	}

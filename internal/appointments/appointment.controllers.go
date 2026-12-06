@@ -88,21 +88,14 @@ func (A *AppointmentController) toCreateRequest(payload *params.Payload) (reques
 	if err != nil {
 		return requestModel, "organisation_id", err
 	}
-	requestModel.DoctorID, err = payload.Getstring("doctor_id")
-	if err != nil {
-		return requestModel, "doctor_id", err
-	}
-	requestModel.StartTime, err = payload.Getstring("start_time")
-	if err != nil {
-		return requestModel, "start_time", err
-	}
-	requestModel.EndTime, err = payload.Getstring("end_time")
-	if err != nil {
-		return requestModel, "end_time", err
-	}
+	requestModel.DoctorID, _ = payload.Getstring("doctor_id")
 	requestModel.AppointmentDate, err = payload.Getstring("appointment_date")
 	if err != nil {
 		return requestModel, "appointment_date", err
+	}
+	requestModel.AppointmentType, err = payload.Getstring("appointment_type")
+	if err != nil {
+		return requestModel, "appointment_type", err
 	}
 	requestModel.ReasonForVisit, err = payload.Getstring("visit_type")
 	if err != nil {

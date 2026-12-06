@@ -29,27 +29,27 @@ func TestControllerAddOrganisation(t *testing.T) {
 		},
 		{
 			name:       "missing tenant_id",
-			body:       `{"legal_entity_name":"Acme","organisation_type":"hospital","facility_name":"Main"}`,
+			body:       `{"hospital_name":"Acme","organisation_type":"hospital"}`,
 			wantStatus: fiber.StatusBadRequest,
 		},
 		{
-			name:       "missing facility_name",
-			body:       `{"tenant_id":"t1","legal_entity_name":"Acme","organisation_type":"hospital"}`,
+			name:       "missing facility_type_id",
+			body:       `{"tenant_id":"t1","hospital_name":"Acme","organisation_type":"hospital"}`,
 			wantStatus: fiber.StatusBadRequest,
 		},
 		{
 			name:       "whitespace only tenant_id",
-			body:       `{"tenant_id":"   ","legal_entity_name":"Acme","organisation_type":"hospital","facility_name":"Main"}`,
+			body:       `{"tenant_id":"   ","hospital_name":"Acme","organisation_type":"hospital"}`,
 			wantStatus: fiber.StatusBadRequest,
 		},
 		{
 			name:       "missing organisation_type",
-			body:       `{"tenant_id":"t1","legal_entity_name":"Acme","facility_name":"Main"}`,
+			body:       `{"tenant_id":"t1","hospital_name":"Acme"}`,
 			wantStatus: fiber.StatusBadRequest,
 		},
 		{
 			name: "invalid organisation_type typo",
-			body: `{"tenant_id":"t1","legal_entity_name":"Acme","organisation_type":"hospial","facility_name":"Main"}`,
+			body: `{"tenant_id":"t1","hospital_name":"Acme","organisation_type":"hospial","facility_type_id":"6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"}`,
 			setup: func(m *mocks.MockOrganisationServicer) {
 				m.EXPECT().AddOrganisation(gomock.Any(), gomock.Any()).Return("", wrapError.ErrInvalidRequest)
 			},
@@ -57,12 +57,12 @@ func TestControllerAddOrganisation(t *testing.T) {
 		},
 		{
 			name:       "invalid license_expiry format",
-			body:       `{"tenant_id":"t1","legal_entity_name":"Acme","organisation_type":"hospital","facility_name":"Main","license_expiry":"31-12-2027"}`,
+			body:       `{"tenant_id":"t1","hospital_name":"Acme","organisation_type":"hospital","facility_type_id":"6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f","license_expiry":"31-12-2027"}`,
 			wantStatus: fiber.StatusBadRequest,
 		},
 		{
 			name: "service invalid request",
-			body: `{"tenant_id":"t1","legal_entity_name":"Acme","organisation_type":"hospital","facility_name":"Main"}`,
+			body: `{"tenant_id":"t1","hospital_name":"Acme","organisation_type":"hospital","facility_type_id":"6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"}`,
 			setup: func(m *mocks.MockOrganisationServicer) {
 				m.EXPECT().AddOrganisation(gomock.Any(), gomock.Any()).Return("", wrapError.ErrInvalidRequest)
 			},
@@ -70,7 +70,7 @@ func TestControllerAddOrganisation(t *testing.T) {
 		},
 		{
 			name: "service create failed",
-			body: `{"tenant_id":"t1","legal_entity_name":"Acme","organisation_type":"hospital","facility_name":"Main"}`,
+			body: `{"tenant_id":"t1","hospital_name":"Acme","organisation_type":"hospital","facility_type_id":"6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"}`,
 			setup: func(m *mocks.MockOrganisationServicer) {
 				m.EXPECT().AddOrganisation(gomock.Any(), gomock.Any()).Return("", wrapError.ErrOrganisationCreateFailed)
 			},
@@ -80,9 +80,9 @@ func TestControllerAddOrganisation(t *testing.T) {
 			name: "success",
 			body: `{
 				"tenant_id":"t1",
-				"legal_entity_name":"Acme Health Pvt Ltd",
+				"hospital_name":"Acme Health Pvt Ltd",
 				"organisation_type":"hospital",
-				"facility_name":"Main Campus",
+				"facility_type_id":"6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f",
 				"patient_lookup":true,
 				"lab_reports":false
 			}`,
@@ -156,8 +156,8 @@ func TestControllerGetByID(t *testing.T) {
 			path: "/getbyid/org-1",
 			setup: func(m *mocks.MockOrganisationServicer) {
 				m.EXPECT().GetOrgByID(gomock.Any(), "org-1").Return(organisations.Organisation{
-					ID:              "org-1",
-					LegalEntityName: "Acme",
+					ID:           "org-1",
+					HospitalName: "Acme",
 				}, nil)
 			},
 			wantStatus: fiber.StatusOK,
@@ -232,8 +232,8 @@ func TestControllerGetByUserID(t *testing.T) {
 			path: "/getorganisationDetailsByUserId/user-1",
 			setup: func(m *mocks.MockOrganisationServicer) {
 				m.EXPECT().GetOrgByUserID(gomock.Any(), "user-1").Return(orgdto.OrganisationDetails{
-					ID:              "org-1",
-					LegalEntityName: "Acme",
+					ID:           "org-1",
+					HospitalName: "Acme",
 				}, nil)
 			},
 			wantStatus: fiber.StatusOK,
@@ -342,7 +342,7 @@ func TestControllerUpdate(t *testing.T) {
 		},
 		{
 			name:       "missing organisation_id",
-			body:       `{"facility_name":"New"}`,
+			body:       `{"hospital_name":"New"}`,
 			wantStatus: fiber.StatusBadRequest,
 		},
 		{
@@ -355,12 +355,12 @@ func TestControllerUpdate(t *testing.T) {
 		},
 		{
 			name:       "invalid license_expiry format",
-			body:       `{"organisation_id":"org-1","facility_name":"New","license_expiry":"2027/12/31"}`,
+			body:       `{"organisation_id":"org-1","hospital_name":"New","license_expiry":"2027/12/31"}`,
 			wantStatus: fiber.StatusBadRequest,
 		},
 		{
 			name: "not found",
-			body: `{"organisation_id":"org-1","facility_name":"New"}`,
+			body: `{"organisation_id":"org-1","hospital_name":"New"}`,
 			setup: func(m *mocks.MockOrganisationServicer) {
 				m.EXPECT().Update(gomock.Any(), "org-1", gomock.Any()).Return(wrapError.ErrOrganisationNotFound)
 			},
@@ -368,7 +368,7 @@ func TestControllerUpdate(t *testing.T) {
 		},
 		{
 			name: "success",
-			body: `{"organisation_id":"org-1","facility_name":"New Campus","gstin":"29BBBBB0000B1Z5"}`,
+			body: `{"organisation_id":"org-1","hospital_name":"New Campus","gstin":"29BBBBB0000B1Z5"}`,
 			setup: func(m *mocks.MockOrganisationServicer) {
 				m.EXPECT().Update(gomock.Any(), "org-1", gomock.Any()).Return(nil)
 			},

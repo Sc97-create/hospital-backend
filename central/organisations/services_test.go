@@ -12,16 +12,29 @@ import (
 	wrapError "hospital-backend/shared/error"
 
 	"go.uber.org/mock/gomock"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
+
+type stubFacilityDepartments struct {
+	organisationID string
+	facilityTypeID string
+	err            error
+}
+
+func (s *stubFacilityDepartments) LinkByFacilityTypeID(_ *zap.Logger, _ *gorm.DB, organisationID, facilityTypeID string) error {
+	s.organisationID = organisationID
+	s.facilityTypeID = facilityTypeID
+	return s.err
+}
 
 func validAddPayload(tenantID string) dto.OrganisationPayload {
 	expiry := time.Date(2027, 12, 31, 0, 0, 0, 0, time.UTC)
 	return dto.OrganisationPayload{
 		TenantID:         tenantID,
-		LegalEntityName:  "Acme Health Pvt Ltd",
+		HospitalName:     "Acme Health Pvt Ltd",
 		OrganisationType: "hospital",
-		FacilityName:     "Acme City Hospital - Main Campus",
+		FacilityTypeID:   "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f",
 		RegistrationNo:   "REG-KA-123",
 		LicenseNumber:    "CL-KA-456",
 		LicenseExpiry:    &expiry,
@@ -48,27 +61,37 @@ func TestServiceAddOrganisation(t *testing.T) {
 	}{
 		{
 			name:    "missing tenant_id",
-			payload: dto.OrganisationPayload{LegalEntityName: "X", OrganisationType: "hospital", FacilityName: "Y"},
+			payload: dto.OrganisationPayload{HospitalName: "X", OrganisationType: "hospital"},
 			wantErr: wrapError.ErrInvalidRequest,
 		},
 		{
-			name:    "missing legal_entity_name",
-			payload: dto.OrganisationPayload{TenantID: "t1", OrganisationType: "hospital", FacilityName: "Y"},
+			name:    "missing hospital_name",
+			payload: dto.OrganisationPayload{TenantID: "t1", OrganisationType: "hospital"},
 			wantErr: wrapError.ErrInvalidRequest,
 		},
 		{
-			name:    "whitespace only facility_name",
-			payload: dto.OrganisationPayload{TenantID: "t1", LegalEntityName: "Acme", OrganisationType: "hospital", FacilityName: "   "},
+			name:    "whitespace only hospital_name",
+			payload: dto.OrganisationPayload{TenantID: "t1", HospitalName: "   ", OrganisationType: "hospital", FacilityTypeID: "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"},
 			wantErr: wrapError.ErrInvalidRequest,
 		},
 		{
 			name:    "invalid organisation_type typo",
-			payload: dto.OrganisationPayload{TenantID: "t1", LegalEntityName: "Acme", OrganisationType: "hospial", FacilityName: "Main"},
+			payload: dto.OrganisationPayload{TenantID: "t1", HospitalName: "Acme", OrganisationType: "hospial", FacilityTypeID: "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"},
 			wantErr: wrapError.ErrInvalidRequest,
 		},
 		{
 			name:    "invalid status",
-			payload: dto.OrganisationPayload{TenantID: "t1", LegalEntityName: "Acme", OrganisationType: "hospital", FacilityName: "Main", Status: "enabled"},
+			payload: dto.OrganisationPayload{TenantID: "t1", HospitalName: "Acme", OrganisationType: "hospital", FacilityTypeID: "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f", Status: "enabled"},
+			wantErr: wrapError.ErrInvalidRequest,
+		},
+		{
+			name:    "missing facility_type_id",
+			payload: dto.OrganisationPayload{TenantID: "t1", HospitalName: "Acme", OrganisationType: "hospital"},
+			wantErr: wrapError.ErrInvalidRequest,
+		},
+		{
+			name:    "invalid facility_type_id",
+			payload: dto.OrganisationPayload{TenantID: "t1", HospitalName: "Acme", OrganisationType: "hospital", FacilityTypeID: "not-a-uuid"},
 			wantErr: wrapError.ErrInvalidRequest,
 		},
 		{
@@ -88,8 +111,11 @@ func TestServiceAddOrganisation(t *testing.T) {
 						if org.ID == "" || org.TenantID != "tenant-1" {
 							t.Fatalf("unexpected org: %+v", org)
 						}
-						if org.LegalEntityName != payload.LegalEntityName {
-							t.Fatalf("legal_entity_name: got %q", org.LegalEntityName)
+						if org.HospitalName != payload.HospitalName {
+							t.Fatalf("hospital_name: got %q", org.HospitalName)
+						}
+						if org.FacilityTypeID == nil || *org.FacilityTypeID != payload.FacilityTypeID {
+							t.Fatalf("facility_type_id: %+v", org.FacilityTypeID)
 						}
 						if !org.DataSharing.PatientLookup || org.DataSharing.LabReports {
 							t.Fatalf("data_sharing: %+v", org.DataSharing)
@@ -130,6 +156,38 @@ func TestServiceAddOrganisation(t *testing.T) {
 	}
 }
 
+func TestAddOrganisationLinksFacilityDepartments(t *testing.T) {
+	log := servicetest.NopLogger()
+	payload := validAddPayload("tenant-1")
+	ctrl := gomock.NewController(t)
+	repo := mocks.NewMockOrganisationRepo(ctrl)
+	repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	linker := &stubFacilityDepartments{}
+	svc := organisations.NewOrganisationService(nil, repo)
+	svc.Departments = linker
+
+	id, err := svc.AddOrganisation(log, payload)
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if linker.organisationID != id || linker.facilityTypeID != payload.FacilityTypeID {
+		t.Fatalf("link org=%q facility=%q", linker.organisationID, linker.facilityTypeID)
+	}
+}
+
+func TestAddOrganisationDepartmentLinkFailure(t *testing.T) {
+	log := servicetest.NopLogger()
+	ctrl := gomock.NewController(t)
+	repo := mocks.NewMockOrganisationRepo(ctrl)
+	repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	svc := organisations.NewOrganisationService(nil, repo)
+	svc.Departments = &stubFacilityDepartments{err: errors.New("link failed")}
+
+	if _, err := svc.AddOrganisation(log, validAddPayload("tenant-1")); !errors.Is(err, wrapError.ErrOrganisationCreateFailed) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestServiceGetOrgByID(t *testing.T) {
 	log := servicetest.NopLogger()
 
@@ -166,8 +224,8 @@ func TestServiceGetOrgByID(t *testing.T) {
 			orgID: "org-1",
 			setup: func(m *mocks.MockOrganisationRepo) {
 				m.EXPECT().GetByID(log, gomock.Any(), "org-1").Return(organisations.Organisation{
-					ID:              "org-1",
-					LegalEntityName: "Acme",
+					ID:           "org-1",
+					HospitalName: "Acme",
 				}, nil)
 			},
 			wantID: "org-1",
@@ -235,8 +293,8 @@ func TestServiceGetOrgByUserID(t *testing.T) {
 			userID: "user-1",
 			setup: func(m *mocks.MockOrganisationRepo) {
 				m.EXPECT().GetByID(log, gomock.Any(), "user-1").Return(organisations.Organisation{
-					ID:              "org-1",
-					LegalEntityName: "Acme",
+					ID:           "org-1",
+					HospitalName: "Acme",
 				}, nil)
 			},
 			wantID: "org-1",
@@ -293,7 +351,7 @@ func TestServiceGetOrgByUserIDWithDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("linked user: %v", err)
 	}
-	if got.ID != "org-a" || got.FacilityName != "Main Campus" || got.RegistrationNo != "REG-1" {
+	if got.ID != "org-a" || got.HospitalName != "Acme Health Pvt Ltd" || got.RegistrationNo != "REG-1" {
 		t.Fatalf("got %+v", got)
 	}
 
@@ -485,7 +543,7 @@ func TestServiceUpdate(t *testing.T) {
 		{
 			name:    "empty organisation id",
 			orgID:   "",
-			payload: dto.OrganisationPayload{FacilityName: "X"},
+			payload: dto.OrganisationPayload{HospitalName: "X"},
 			wantErr: wrapError.ErrInvalidRequest,
 		},
 		{
@@ -497,7 +555,7 @@ func TestServiceUpdate(t *testing.T) {
 		{
 			name:    "whitespace only fields treated as empty",
 			orgID:   "org-1",
-			payload: dto.OrganisationPayload{FacilityName: "   ", GSTIN: "  "},
+			payload: dto.OrganisationPayload{HospitalName: "   ", GSTIN: "  "},
 			wantErr: wrapError.ErrInvalidRequest,
 		},
 		{
@@ -513,10 +571,16 @@ func TestServiceUpdate(t *testing.T) {
 			wantErr: wrapError.ErrInvalidRequest,
 		},
 		{
+			name:    "invalid facility_type_id",
+			orgID:   "org-1",
+			payload: dto.OrganisationPayload{FacilityTypeID: "clinic"},
+			wantErr: wrapError.ErrInvalidRequest,
+		},
+		{
 			name:  "not found",
 			orgID: "org-1",
 			payload: dto.OrganisationPayload{
-				FacilityName: "New Campus",
+				HospitalName: "New Campus",
 			},
 			setup: func(m *mocks.MockOrganisationRepo) {
 				m.EXPECT().Update(log, gomock.Any(), gomock.Any()).Return(gorm.ErrRecordNotFound)
@@ -527,7 +591,7 @@ func TestServiceUpdate(t *testing.T) {
 			name:  "db error",
 			orgID: "org-1",
 			payload: dto.OrganisationPayload{
-				FacilityName: "New Campus",
+				HospitalName: "New Campus",
 			},
 			setup: func(m *mocks.MockOrganisationRepo) {
 				m.EXPECT().Update(log, gomock.Any(), gomock.Any()).Return(errors.New("db error"))
@@ -538,7 +602,7 @@ func TestServiceUpdate(t *testing.T) {
 			name:  "success",
 			orgID: "org-1",
 			payload: dto.OrganisationPayload{
-				FacilityName: "New Campus",
+				HospitalName: "New Campus",
 				GSTIN:        "29BBBBB0000B1Z5",
 			},
 			setup: func(m *mocks.MockOrganisationRepo) {
@@ -585,5 +649,24 @@ func TestServiceUpdate(t *testing.T) {
 				t.Fatalf("unexpected err: %v", err)
 			}
 		})
+	}
+}
+
+func TestUpdateLinksFacilityDepartments(t *testing.T) {
+	log := servicetest.NopLogger()
+	facilityTypeID := "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
+	ctrl := gomock.NewController(t)
+	repo := mocks.NewMockOrganisationRepo(ctrl)
+	repo.EXPECT().Update(log, gomock.Any(), gomock.Any()).Return(nil)
+	linker := &stubFacilityDepartments{}
+	svc := organisations.NewOrganisationService(nil, repo)
+	svc.Departments = linker
+
+	err := svc.Update(log, "org-1", dto.OrganisationPayload{FacilityTypeID: facilityTypeID})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if linker.organisationID != "org-1" || linker.facilityTypeID != facilityTypeID {
+		t.Fatalf("link org=%q facility=%q", linker.organisationID, linker.facilityTypeID)
 	}
 }

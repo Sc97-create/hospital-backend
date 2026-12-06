@@ -3,6 +3,7 @@ package authentication_test
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"hospital-backend/internal/authentication"
@@ -341,6 +342,133 @@ func TestRequestPasswordReset(t *testing.T) {
 				Body:   tt.body,
 			})
 			controllertest.AssertStatus(t, resp, tt.wantStatus)
+		})
+	}
+}
+
+func TestControllerLoginWithOTP(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		setup      func(*mocks.MockAuthServicer)
+		wantStatus int
+	}{
+		{name: "invalid json", body: `{`, wantStatus: fiber.StatusBadRequest},
+		{name: "missing mobile", body: `{}`, wantStatus: fiber.StatusBadRequest},
+		{
+			name: "bad mobile",
+			body: `{"mobile_no":"12"}`,
+			setup: func(m *mocks.MockAuthServicer) {
+				m.EXPECT().LoginWithOTP(gomock.Any(), "12").Return(dto.OTPLoginResponse{}, wrapError.ErrInvalidRequest)
+			},
+			wantStatus: fiber.StatusBadRequest,
+		},
+		{
+			name: "unknown mobile",
+			body: `{"mobile_no":"9876543210"}`,
+			setup: func(m *mocks.MockAuthServicer) {
+				m.EXPECT().LoginWithOTP(gomock.Any(), "9876543210").Return(dto.OTPLoginResponse{}, wrapError.ErrInvalidCredentials)
+			},
+			wantStatus: fiber.StatusUnauthorized,
+		},
+		{
+			name: "ambiguous mobile",
+			body: `{"mobile_no":"9876543210"}`,
+			setup: func(m *mocks.MockAuthServicer) {
+				m.EXPECT().LoginWithOTP(gomock.Any(), "9876543210").Return(dto.OTPLoginResponse{}, authentication.ErrAmbiguousPhone)
+			},
+			wantStatus: fiber.StatusConflict,
+		},
+		{
+			name: "success",
+			body: `{"mobile_no":"9876543210"}`,
+			setup: func(m *mocks.MockAuthServicer) {
+				m.EXPECT().LoginWithOTP(gomock.Any(), "9876543210").Return(dto.OTPLoginResponse{
+					UserID: "user-1", MobileNo: "9876543210", Code: "123456", ExpiresInMinutes: 15,
+				}, nil)
+			},
+			wantStatus: fiber.StatusOK,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			mock := mocks.NewMockAuthServicer(ctrl)
+			if tt.setup != nil {
+				tt.setup(mock)
+			}
+			authCtrl := authentication.NewAuthController(mock)
+			app := controllertest.NewApp(t, func(app *fiber.App) {
+				app.Post("/loginwithotp", authCtrl.LoginWithOTP)
+			})
+			resp, body := controllertest.Do(t, app, controllertest.Request{
+				Method: http.MethodPost,
+				Path:   "/loginwithotp",
+				Body:   tt.body,
+			})
+			controllertest.AssertStatus(t, resp, tt.wantStatus)
+			if tt.wantStatus == fiber.StatusOK && !strings.Contains(string(body), `"code":"123456"`) {
+				t.Fatalf("expected code in body, got %s", body)
+			}
+		})
+	}
+}
+
+func TestControllerVerifyOTP(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		setup      func(*mocks.MockAuthServicer)
+		wantStatus int
+	}{
+		{name: "missing code", body: `{"mobile_no":"9876543210"}`, wantStatus: fiber.StatusBadRequest},
+		{
+			name: "wrong code",
+			body: `{"mobile_no":"9876543210","code":"000000"}`,
+			setup: func(m *mocks.MockAuthServicer) {
+				m.EXPECT().VerifyOTP(gomock.Any(), "9876543210", "000000").Return(dto.LoginResponse{}, wrapError.ErrInvalidCredentials)
+			},
+			wantStatus: fiber.StatusUnauthorized,
+		},
+		{
+			name: "expired code",
+			body: `{"mobile_no":"9876543210","code":"123456"}`,
+			setup: func(m *mocks.MockAuthServicer) {
+				m.EXPECT().VerifyOTP(gomock.Any(), "9876543210", "123456").Return(dto.LoginResponse{}, wrapError.ErrVerificationCodeExpired)
+			},
+			wantStatus: fiber.StatusBadRequest,
+		},
+		{
+			name: "success",
+			body: `{"mobile_no":"9876543210","code":"123456"}`,
+			setup: func(m *mocks.MockAuthServicer) {
+				m.EXPECT().VerifyOTP(gomock.Any(), "9876543210", "123456").Return(dto.LoginResponse{
+					Token: "tok", RefreshToken: "ref", UserID: "user-1",
+				}, nil)
+			},
+			wantStatus: fiber.StatusOK,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			mock := mocks.NewMockAuthServicer(ctrl)
+			if tt.setup != nil {
+				tt.setup(mock)
+			}
+			authCtrl := authentication.NewAuthController(mock)
+			app := controllertest.NewApp(t, func(app *fiber.App) {
+				app.Post("/verifyotp", authCtrl.VerifyOTP)
+			})
+			resp, _ := controllertest.Do(t, app, controllertest.Request{
+				Method: http.MethodPost,
+				Path:   "/verifyotp",
+				Body:   tt.body,
+			})
+			controllertest.AssertStatus(t, resp, tt.wantStatus)
+			if tt.wantStatus == fiber.StatusOK && resp.Header.Get("Set-Cookie") == "" {
+				t.Fatal("expected refresh cookie")
+			}
 		})
 	}
 }

@@ -23,6 +23,8 @@ var defaultRolePermissionMatrix = map[string][]moduleActions{
 		{Module: constants.Dashboard, Actions: []string{permissions.View}},
 		// lab orders: create + view; status updates stay with lab technician
 		{Module: constants.LabOrder, Actions: []string{permissions.Create, permissions.View}},
+		// diagnostic centres: read only so a doctor can pick one when creating a lab order
+		{Module: constants.DiagnosticCentre, Actions: []string{permissions.View}},
 	},
 	roles.DefaultRolePharmacist: {
 		{Module: constants.Medicine, Actions: []string{permissions.View, permissions.Update, permissions.Create}},
@@ -59,7 +61,7 @@ var defaultRolePermissionMatrix = map[string][]moduleActions{
 	roles.DefaultRoleLabTechnician: {
 		// lab orders: view + status/bulk update (no create)
 		{Module: constants.LabOrder, Actions: []string{permissions.Update, permissions.View}},
-		// diagnostic centres: manage (hospital admin + lab technician only)
+		// diagnostic centres: manage (hospital admin + lab technician; doctor is view only)
 		{Module: constants.DiagnosticCentre, Actions: []string{permissions.Create, permissions.Update, permissions.View}},
 		{Module: constants.Patient, Actions: []string{permissions.View}},
 		{Module: constants.Dashboard, Actions: []string{permissions.View}},

@@ -15,7 +15,10 @@ type DepartmentRepository interface {
 	Count(log *zap.Logger, organisationID string) (int64, error)
 	FindDeptByName(log *zap.Logger, organisationID string, name string) (Department, error)
 	FindByID(log *zap.Logger, id string) (Department, error)
+	FindByFacilityTypeID(log *zap.Logger, facilityTypeID string) ([]Department, error)
+	FindByOrganisationID(log *zap.Logger, organisationID string) ([]LinkedDepartment, error)
 	LinkByNames(log *zap.Logger, tx *gorm.DB, organisationID string, names []string) error
+	LinkByFacilityTypeID(log *zap.Logger, tx *gorm.DB, organisationID, facilityTypeID string) error
 }
 
 func (Deptdb *DepartmentDB) Create(log *zap.Logger, tx *gorm.DB, dept *Department) (err error) {
@@ -109,6 +112,69 @@ func (DeptDb *DepartmentDB) FindByID(log *zap.Logger, id string) (Department, er
 		return Department{}, err
 	}
 	return dept, nil
+}
+
+func (DeptDb *DepartmentDB) FindByFacilityTypeID(log *zap.Logger, facilityTypeID string) ([]Department, error) {
+	log = ensureLog(log)
+	var departments []Department
+	query := `select id, name, description, facility_type_id
+		from departments
+		where facility_type_id = $1
+		  and is_active = true
+		  and deleted_at is null
+		order by name`
+	err := DeptDb.DB.Raw(query, facilityTypeID).Scan(&departments).Error
+	if err != nil {
+		logDBError(log, "FindByFacilityTypeID", err)
+		return nil, err
+	}
+	return departments, nil
+}
+
+type LinkedDepartment struct {
+	ID             string  `gorm:"column:id"`
+	Name           string  `gorm:"column:name"`
+	Description    string  `gorm:"column:description"`
+	FacilityTypeID *string `gorm:"column:facility_type_id"`
+	Status         string  `gorm:"column:status"`
+}
+
+func (DeptDb *DepartmentDB) FindByOrganisationID(log *zap.Logger, organisationID string) ([]LinkedDepartment, error) {
+	log = ensureLog(log)
+	var rows []LinkedDepartment
+	err := DeptDb.DB.Raw(`
+		SELECT d.id, d.name, d.description, d.facility_type_id, od.status
+		FROM organisation_departments od
+		JOIN departments d ON d.id = od.department_id
+		WHERE od.organisation_id = $1
+		  AND od.status = 'active'
+		  AND d.deleted_at IS NULL
+		ORDER BY d.name
+	`, organisationID).Scan(&rows).Error
+	if err != nil {
+		logDBError(log, "FindByOrganisationID", err)
+		return nil, err
+	}
+	return rows, nil
+}
+
+// LinkByFacilityTypeID copies active departments of a facility type onto an organisation.
+// tx is the caller transaction; nil uses the department database. The caller owns commit and rollback.
+func (DeptDb *DepartmentDB) LinkByFacilityTypeID(log *zap.Logger, tx *gorm.DB, organisationID, facilityTypeID string) error {
+	log = ensureLog(log)
+	err := deptDB(DeptDb.DB, tx).Exec(`
+		INSERT INTO organisation_departments (organisation_id, department_id, status)
+		SELECT ?, d.id, 'active'
+		FROM departments d
+		WHERE d.facility_type_id = ?
+		  AND d.is_active = true
+		  AND d.deleted_at IS NULL
+		ON CONFLICT (organisation_id, department_id) DO NOTHING
+	`, organisationID, facilityTypeID).Error
+	if err != nil {
+		logDBError(log, "LinkByFacilityTypeID", err)
+	}
+	return err
 }
 
 func (DeptDb *DepartmentDB) LinkByNames(log *zap.Logger, tx *gorm.DB, organisationID string, names []string) error {

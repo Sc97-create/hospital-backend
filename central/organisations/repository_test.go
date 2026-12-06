@@ -30,19 +30,18 @@ func sampleOrg(tenantID, id string) organisations.Organisation {
 	return organisations.Organisation{
 		ID:               id,
 		TenantID:         tenantID,
-		LegalEntityName:  "Acme Health Pvt Ltd",
+		HospitalName:     "Acme Health Pvt Ltd",
 		OrganisationType: "hospital",
-		FacilityName:     "Main Campus",
 		RegistrationNo:   "REG-1",
 		LicenseNumber:    "LIC-1",
 		GSTIN:            "29AAAAA0000A1Z5",
-		Address: organisations.Address{
+		Address: &organisations.Address{
 			CountryID: "IN",
 			State:     "KA",
 			City:      "BLR",
 			CreatedAt: now,
 		},
-		DataSharing: organisations.DataSharing{
+		DataSharing: &organisations.DataSharing{
 			PatientLookup: true,
 			LabReports:    false,
 		},
@@ -54,7 +53,7 @@ func sampleOrg(tenantID, id string) organisations.Organisation {
 
 func TestRepoCreateAndGetByID(t *testing.T) {
 	log := servicetest.NopLogger()
-	getByIDQuery := `select id,tenant_id,is_primary,legal_entity_name,organisation_type,facility_name,registration_no,license_number,license_expiry,gstin,address,data_sharing,status,created_at,updated_at from organisations where id=$1`
+	getByIDQuery := `select id,tenant_id,is_primary,hospital_name,organisation_type,facility_type_id,registration_no,license_number,license_expiry,gstin,address,data_sharing,pincode,status,created_at,updated_at from organisations where id=$1`
 
 	tests := []struct {
 		name      string
@@ -100,10 +99,10 @@ func TestRepoCreateAndGetByID(t *testing.T) {
 			if got.ID != tt.seed.ID || got.TenantID != tt.seed.TenantID {
 				t.Fatalf("got %+v", got)
 			}
-			if got.LegalEntityName != tt.seed.LegalEntityName {
-				t.Fatalf("legal_entity_name: got %q", got.LegalEntityName)
+			if got.HospitalName != tt.seed.HospitalName {
+				t.Fatalf("hospital_name: got %q", got.HospitalName)
 			}
-			if !got.DataSharing.PatientLookup || got.DataSharing.LabReports {
+			if got.DataSharing == nil || !got.DataSharing.PatientLookup || got.DataSharing.LabReports {
 				t.Fatalf("data_sharing: %+v", got.DataSharing)
 			}
 		})
@@ -112,7 +111,7 @@ func TestRepoCreateAndGetByID(t *testing.T) {
 
 func TestRepoListByTenantID(t *testing.T) {
 	log := servicetest.NopLogger()
-	listQuery := `select id,tenant_id,is_primary,legal_entity_name,organisation_type,facility_name,registration_no,license_number,license_expiry,gstin,address,data_sharing,status,created_at,updated_at from organisations where tenant_id=$1 order by created_at desc`
+	listQuery := `select id,tenant_id,is_primary,hospital_name,organisation_type,facility_type_id,registration_no,license_number,license_expiry,gstin,address,data_sharing,pincode,status,created_at,updated_at from organisations where tenant_id=$1 order by created_at desc`
 
 	tests := []struct {
 		name      string
@@ -162,7 +161,7 @@ func TestRepoListByTenantID(t *testing.T) {
 
 func TestRepoUpdate(t *testing.T) {
 	log := servicetest.NopLogger()
-	getByIDQuery := `select id,tenant_id,is_primary,legal_entity_name,organisation_type,facility_name,registration_no,license_number,license_expiry,gstin,address,data_sharing,status,created_at,updated_at from organisations where id=$1`
+	getByIDQuery := `select id,tenant_id,is_primary,hospital_name,organisation_type,facility_type_id,registration_no,license_number,license_expiry,gstin,address,data_sharing,pincode,status,created_at,updated_at from organisations where id=$1`
 
 	tests := []struct {
 		name    string
@@ -177,11 +176,11 @@ func TestRepoUpdate(t *testing.T) {
 			name:  "update success",
 			seed:  sampleOrg("tenant-1", "org-1"),
 			orgID: "org-1",
-			query: `update organisations set facility_name=$1, gstin=$2 where id=$3`,
+			query: `update organisations set hospital_name=$1, gstin=$2 where id=$3`,
 			args:  []any{"West Campus", "29BBBBB0000B1Z5", "org-1"},
 			check: func(t *testing.T, got organisations.Organisation) {
 				t.Helper()
-				if got.FacilityName != "West Campus" || got.GSTIN != "29BBBBB0000B1Z5" {
+				if got.HospitalName != "West Campus" || got.GSTIN != "29BBBBB0000B1Z5" {
 					t.Fatalf("unexpected update: %+v", got)
 				}
 			},
@@ -190,7 +189,7 @@ func TestRepoUpdate(t *testing.T) {
 			name:    "update missing",
 			seed:    sampleOrg("tenant-1", "org-1"),
 			orgID:   "org-missing",
-			query:   `update organisations set facility_name=$1 where id=$2`,
+			query:   `update organisations set hospital_name=$1 where id=$2`,
 			args:    []any{"X", "org-missing"},
 			wantErr: gorm.ErrRecordNotFound,
 		},
@@ -226,7 +225,7 @@ func TestRepoUpdate(t *testing.T) {
 
 func TestRepoUpdateAddressByID(t *testing.T) {
 	log := servicetest.NopLogger()
-	getByIDQuery := `select id,tenant_id,is_primary,legal_entity_name,organisation_type,facility_name,registration_no,license_number,license_expiry,gstin,address,data_sharing,status,created_at,updated_at from organisations where id=$1`
+	getByIDQuery := `select id,tenant_id,is_primary,hospital_name,organisation_type,facility_type_id,registration_no,license_number,license_expiry,gstin,address,data_sharing,pincode,status,created_at,updated_at from organisations where id=$1`
 	updateAddressQuery := `update organisations set address=$1, data_sharing=$2 where id=$3`
 
 	tests := []struct {
@@ -241,22 +240,22 @@ func TestRepoUpdateAddressByID(t *testing.T) {
 			seed: sampleOrg("tenant-1", "org-1"),
 			patch: &organisations.Organisation{
 				ID: "org-1",
-				Address: organisations.Address{
+				Address: &organisations.Address{
 					CountryID: "IN",
 					State:     "MH",
 					City:      "MUM",
 				},
-				DataSharing: organisations.DataSharing{
+				DataSharing: &organisations.DataSharing{
 					PatientLookup: false,
 					LabReports:    true,
 				},
 			},
 			check: func(t *testing.T, got organisations.Organisation) {
 				t.Helper()
-				if got.Address.City != "MUM" || got.Address.State != "MH" {
+				if got.Address == nil || got.Address.City != "MUM" || got.Address.State != "MH" {
 					t.Fatalf("address: %+v", got.Address)
 				}
-				if got.DataSharing.PatientLookup || !got.DataSharing.LabReports {
+				if got.DataSharing == nil || got.DataSharing.PatientLookup || !got.DataSharing.LabReports {
 					t.Fatalf("data_sharing: %+v", got.DataSharing)
 				}
 			},
@@ -266,7 +265,7 @@ func TestRepoUpdateAddressByID(t *testing.T) {
 			seed: sampleOrg("tenant-1", "org-1"),
 			patch: &organisations.Organisation{
 				ID: "org-missing",
-				Address: organisations.Address{
+				Address: &organisations.Address{
 					City: "X",
 				},
 			},

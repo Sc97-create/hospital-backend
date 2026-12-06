@@ -19,6 +19,8 @@ type AuthServicer interface {
 	UpdatePassword(log *zap.Logger, req dto.UpdatePasswordRequest) error
 	UpdatePasswordFirstLogin(log *zap.Logger, userID string, req dto.FirstLoginPasswordRequest) error
 	RequestPasswordReset(log *zap.Logger, emailID string) error
+	LoginWithOTP(log *zap.Logger, mobile string) (dto.OTPLoginResponse, error)
+	VerifyOTP(log *zap.Logger, mobile, code string) (dto.LoginResponse, error)
 }
 
 type AuthController struct {

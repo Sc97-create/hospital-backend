@@ -189,6 +189,14 @@ Business scheduling logic will be added separately.
 
 ---
 
+## Appointment create follow-up
+
+`POST /api/v1/appointment/create` stores the selected `doctor_id` and also allows a booking with no doctor. Appointment `start_time` and `end_time` are gone: the columns, the create payload, and the list responses no longer have them. Status for today stays scheduled because there is no slot end to compare.
+
+Appointment lists, the dashboard list, the preview, and the patient list left-join the doctor, so a booking with no doctor still appears and the doctor name is blank.
+
+The appointment-created notification still inner-joins `users` on `appointments.doctor_id`, so a row with no doctor returns nothing and the patient email is skipped. Change that join to a left join so a booking with no doctor still notifies. The templates no longer print an appointment clock time.
+
 ## Implementation Flow
 
 ```text

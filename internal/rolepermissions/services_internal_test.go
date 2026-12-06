@@ -257,8 +257,11 @@ func TestCreateRPModel_DoctorLabOrderCreateViewNoUpdate(t *testing.T) {
 	if labOrderPerms["p-update"] {
 		t.Fatal("doctor must not have lab_order update")
 	}
-	if len(diagPerms) != 0 {
-		t.Fatalf("doctor must not have diagnostic_centre access: %+v", diagPerms)
+	if !diagPerms["p-view"] {
+		t.Fatal("doctor missing diagnostic_centre view")
+	}
+	if diagPerms["p-create"] || diagPerms["p-update"] {
+		t.Fatalf("doctor must only view diagnostic_centre: %+v", diagPerms)
 	}
 }
 

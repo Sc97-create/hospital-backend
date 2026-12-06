@@ -18,13 +18,20 @@ import (
 
 // HospitalAdminProvisioner creates the tenant customer as Hospital Admin after an organisation exists.
 type HospitalAdminProvisioner interface {
-	ProvisionHospitalAdmin(log *zap.Logger, tenantID, organisationID string) error
+	ProvisionHospitalAdmin(log *zap.Logger, tenantID, organisationID string) (string, error)
+}
+
+// FacilityDepartmentLinker copies the active departments of a facility type onto an organisation.
+// tx is the caller transaction; nil uses the linker database. The caller owns commit and rollback.
+type FacilityDepartmentLinker interface {
+	LinkByFacilityTypeID(log *zap.Logger, tx *gorm.DB, organisationID, facilityTypeID string) error
 }
 
 type OrganisationService struct {
 	DB               *gorm.DB
 	OrganisationRepo OrganisationRepo
 	Admin            HospitalAdminProvisioner
+	Departments      FacilityDepartmentLinker
 }
 
 func NewOrganisationService(db *gorm.DB, orgRepo OrganisationRepo) *OrganisationService {
@@ -73,7 +80,38 @@ func (s *OrganisationService) addOrganisation(log *zap.Logger, tx *gorm.DB, payl
 		log.Warn("organisation add failed", zap.String("reason", "validation"), zap.Error(err))
 		return "", wrapError.ErrInvalidRequest
 	}
+	callerTx := tx
+	tx, ownTx, err := s.beginOrgTx(log, tx)
+	if err != nil {
+		return "", err
+	}
+	org, err := s.persistOrganisation(log, tx, payload)
+	if err != nil {
+		rollbackOrgTx(ownTx, tx)
+		return "", err
+	}
+	if err := commitOrgTx(log, ownTx, tx); err != nil {
+		return "", err
+	}
+	if err := s.provisionHospitalAdmin(log, callerTx, &org); err != nil {
+		return "", err
+	}
+	return org.ID, nil
+}
 
+func (s *OrganisationService) beginOrgTx(log *zap.Logger, tx *gorm.DB) (*gorm.DB, bool, error) {
+	if tx != nil || s.DB == nil {
+		return tx, false, nil
+	}
+	started := s.DB.Begin()
+	if started.Error != nil {
+		log.Error("organisation add failed", zap.String("reason", "begin_tx"), zap.Error(started.Error))
+		return nil, false, wrapError.ErrOrganisationCreateFailed
+	}
+	return started, true, nil
+}
+
+func (s *OrganisationService) persistOrganisation(log *zap.Logger, tx *gorm.DB, payload dto.OrganisationPayload) (Organisation, error) {
 	org := s.buildOrgModel(payload)
 	if err := s.OrganisationRepo.Create(log, tx, org); err != nil {
 		log.Error("organisation add failed",
@@ -81,26 +119,57 @@ func (s *OrganisationService) addOrganisation(log *zap.Logger, tx *gorm.DB, payl
 			zap.String("reason", "db_create"),
 			zap.Error(err),
 		)
-		return "", wrapError.ErrOrganisationCreateFailed
+		return Organisation{}, wrapError.ErrOrganisationCreateFailed
 	}
-
-	if err := s.provisionHospitalAdmin(log, tx, &org); err != nil {
-		return "", err
+	if err := s.linkFacilityDepartments(log, tx, org.ID, facilityTypeValue(org.FacilityTypeID), wrapError.ErrOrganisationCreateFailed); err != nil {
+		return Organisation{}, err
 	}
-
 	log.Info("organisation add success",
 		zap.String("tenant_id", org.TenantID),
 		zap.String("organisation_type", org.OrganisationType),
 		zap.Bool("is_primary", org.IsPrimary),
 	)
-	return org.ID, nil
+	return org, nil
+}
+
+func commitOrgTx(log *zap.Logger, own bool, tx *gorm.DB) error {
+	if !own {
+		return nil
+	}
+	if err := tx.Commit().Error; err != nil {
+		log.Error("organisation add failed", zap.String("reason", "commit_tx"), zap.Error(err))
+		return wrapError.ErrOrganisationCreateFailed
+	}
+	return nil
+}
+
+func rollbackOrgTx(own bool, tx *gorm.DB) {
+	if own && tx != nil {
+		_ = tx.Rollback()
+	}
+}
+
+func (s *OrganisationService) linkFacilityDepartments(log *zap.Logger, tx *gorm.DB, organisationID, facilityTypeID string, fail error) error {
+	if s.Departments == nil || strings.TrimSpace(facilityTypeID) == "" {
+		return nil
+	}
+	if err := s.Departments.LinkByFacilityTypeID(log, tx, organisationID, facilityTypeID); err != nil {
+		log.Error("organisation department link failed",
+			zap.String("organisation_id", organisationID),
+			zap.String("facility_type_id", facilityTypeID),
+			zap.String("reason", "link_departments"),
+			zap.Error(err),
+		)
+		return fail
+	}
+	return nil
 }
 
 func (s *OrganisationService) provisionHospitalAdmin(log *zap.Logger, tx *gorm.DB, org *Organisation) error {
 	if tx != nil || s.Admin == nil {
 		return nil
 	}
-	if err := s.Admin.ProvisionHospitalAdmin(log, org.TenantID, org.ID); err != nil {
+	if _, err := s.Admin.ProvisionHospitalAdmin(log, org.TenantID, org.ID); err != nil {
 		log.Error("organisation add failed",
 			zap.String("tenant_id", org.TenantID),
 			zap.String("reason", "hospital_admin"),
@@ -118,7 +187,7 @@ func (s *OrganisationService) GetOrgByID(log *zap.Logger, organisationID string)
 	}
 
 	org, err := s.OrganisationRepo.GetByID(log,
-		`select id,tenant_id,is_primary,legal_entity_name,organisation_type,facility_name,registration_no,license_number,license_expiry,gstin,address,data_sharing,status,created_at,updated_at from organisations where id=$1`,
+		`select id,tenant_id,is_primary,hospital_name,organisation_type,facility_type_id,registration_no,license_number,license_expiry,gstin,address,data_sharing,pincode,status,created_at,updated_at from organisations where id=$1`,
 		organisationID,
 	)
 	if err != nil {
@@ -146,7 +215,7 @@ func (s *OrganisationService) GetOrgByUserID(log *zap.Logger, userID string) (dt
 	}
 
 	org, err := s.OrganisationRepo.GetByID(log,
-		`select o.id,o.tenant_id,o.is_primary,o.legal_entity_name,o.organisation_type,o.facility_name,o.registration_no,o.status,o.created_at,o.updated_at from organisations o inner join users u on u.organisation_id = o.id where u.id=$1`,
+		`select o.id,o.tenant_id,o.is_primary,o.hospital_name,o.organisation_type,o.facility_type_id,o.registration_no,o.status,o.created_at,o.updated_at from organisations o inner join users u on u.organisation_id = o.id where u.id=$1`,
 		userID,
 	)
 	if err != nil {
@@ -160,9 +229,9 @@ func toOrganisationDetails(org Organisation) dto.OrganisationDetails {
 		ID:               org.ID,
 		TenantID:         org.TenantID,
 		IsPrimary:        org.IsPrimary,
-		LegalEntityName:  org.LegalEntityName,
+		HospitalName:     org.HospitalName,
 		OrganisationType: org.OrganisationType,
-		FacilityName:     org.FacilityName,
+		FacilityTypeID:   facilityTypeValue(org.FacilityTypeID),
 		RegistrationNo:   org.RegistrationNo,
 		Status:           org.Status,
 		CreatedAt:        org.CreatedAt,
@@ -194,7 +263,7 @@ func (s *OrganisationService) GetPrimaryByTenantID(log *zap.Logger, tenantID str
 	}
 
 	org, err := s.OrganisationRepo.GetByID(log,
-		`select id,tenant_id,is_primary,legal_entity_name,organisation_type,facility_name,registration_no,license_number,license_expiry,gstin,address,data_sharing,status,created_at,updated_at from organisations where tenant_id=$1 and is_primary=true limit 1`,
+		`select id,tenant_id,is_primary,hospital_name,organisation_type,facility_type_id,registration_no,license_number,license_expiry,gstin,address,data_sharing,pincode,status,created_at,updated_at from organisations where tenant_id=$1 and is_primary=true limit 1`,
 		tenantID,
 	)
 	if err != nil {
@@ -222,7 +291,7 @@ func (s *OrganisationService) ListByTenantID(log *zap.Logger, tenantID string) (
 	}
 
 	orgs, err := s.OrganisationRepo.ListByTenantID(log,
-		`select id,tenant_id,is_primary,legal_entity_name,organisation_type,facility_name,registration_no,license_number,license_expiry,gstin,address,data_sharing,status,created_at,updated_at from organisations where tenant_id=$1 order by created_at desc`,
+		`select id,tenant_id,is_primary,hospital_name,organisation_type,facility_type_id,registration_no,license_number,license_expiry,gstin,address,data_sharing,pincode,status,created_at,updated_at from organisations where tenant_id=$1 order by created_at desc`,
 		tenantID,
 	)
 	if err != nil {
@@ -242,21 +311,21 @@ func (s *OrganisationService) UpdateAddress(log *zap.Logger, payload dto.Organis
 		return wrapError.ErrInvalidRequest
 	}
 
-	org := &Organisation{ID: payload.OrganisationID}
-	org.Address = Address{
+	address := Address{
 		CountryID: payload.CountryID,
 		State:     payload.State,
 		City:      payload.City,
 		CreatedAt: time.Now(),
 	}
-	org.DataSharing = DataSharing{
+	sharing := DataSharing{
 		PatientLookup: payload.PatientLookup,
 		LabReports:    payload.LabReports,
 	}
+	org := &Organisation{ID: payload.OrganisationID, Address: &address, DataSharing: &sharing}
 
 	err := s.OrganisationRepo.UpdateAddressByID(log,
 		`update organisations set address=$1, data_sharing=$2 where id=$3`,
-		org.Address, org.DataSharing, org.ID,
+		address, sharing, org.ID,
 	)
 	if err != nil {
 		return mapOrgUpdateErr(log, payload.OrganisationID, err)
@@ -293,6 +362,9 @@ func (s *OrganisationService) Update(log *zap.Logger, organisationID string, pay
 	if err != nil {
 		return mapOrgUpdateErr(log, organisationID, err)
 	}
+	if err := s.linkFacilityDepartments(log, nil, organisationID, payload.FacilityTypeID, wrapError.ErrOrganisationUpdateFailed); err != nil {
+		return err
+	}
 
 	log.Info("organisation update success",
 		zap.String("organisation_type", payload.OrganisationType),
@@ -310,14 +382,15 @@ func (s *OrganisationService) buildOrgModel(payload dto.OrganisationPayload) Org
 		ID:               uuid.NewString(),
 		TenantID:         strings.TrimSpace(payload.TenantID),
 		IsPrimary:        payload.IsPrimary,
-		LegalEntityName:  strings.TrimSpace(payload.LegalEntityName),
+		HospitalName:     strings.TrimSpace(payload.HospitalName),
 		OrganisationType: strings.ToLower(strings.TrimSpace(payload.OrganisationType)),
-		FacilityName:     strings.TrimSpace(payload.FacilityName),
+		FacilityTypeID:   facilityTypePointer(payload.FacilityTypeID),
 		RegistrationNo:   strings.TrimSpace(payload.RegistrationNo),
 		LicenseNumber:    strings.TrimSpace(payload.LicenseNumber),
 		LicenseExpiry:    payload.LicenseExpiry,
 		GSTIN:            strings.TrimSpace(payload.GSTIN),
-		Address: Address{
+		Pincode:          strings.TrimSpace(payload.Pincode),
+		Address: &Address{
 			Address1:  strings.TrimSpace(payload.Address1),
 			Address2:  strings.TrimSpace(payload.Address2),
 			CountryID: strings.TrimSpace(payload.CountryID),
@@ -325,7 +398,7 @@ func (s *OrganisationService) buildOrgModel(payload dto.OrganisationPayload) Org
 			City:      strings.TrimSpace(payload.City),
 			CreatedAt: now,
 		},
-		DataSharing: DataSharing{
+		DataSharing: &DataSharing{
 			PatientLookup: payload.PatientLookup,
 			LabReports:    payload.LabReports,
 		},
@@ -338,9 +411,8 @@ func (s *OrganisationService) buildOrgModel(payload dto.OrganisationPayload) Org
 func validateAddPayload(payload dto.OrganisationPayload) error {
 	required := []string{
 		payload.TenantID,
-		payload.LegalEntityName,
+		payload.HospitalName,
 		payload.OrganisationType,
-		payload.FacilityName,
 	}
 	for _, v := range required {
 		if strings.TrimSpace(v) == "" {
@@ -349,6 +421,9 @@ func validateAddPayload(payload dto.OrganisationPayload) error {
 	}
 	if !isAllowedOrganisationType(payload.OrganisationType) {
 		return wrapError.ErrInvalidRequest
+	}
+	if _, err := validFacilityTypeID(payload.FacilityTypeID, true); err != nil {
+		return err
 	}
 	if status := strings.TrimSpace(payload.Status); status != "" && !isAllowedOrganisationStatus(status) {
 		return wrapError.ErrInvalidRequest
@@ -363,19 +438,23 @@ func validateUpdatePayload(payload dto.OrganisationPayload) error {
 	if status := strings.TrimSpace(payload.Status); status != "" && !isAllowedOrganisationStatus(status) {
 		return wrapError.ErrInvalidRequest
 	}
+	if _, err := validFacilityTypeID(payload.FacilityTypeID, false); err != nil {
+		return err
+	}
 	return nil
 }
 
 func buildUpdateMap(payload dto.OrganisationPayload) map[string]interface{} {
 	updateMap := map[string]interface{}{"updated_at": time.Now()}
-	setIfNotEmpty(updateMap, "legal_entity_name", payload.LegalEntityName)
+	setIfNotEmpty(updateMap, "hospital_name", payload.HospitalName)
 	if typ := strings.TrimSpace(payload.OrganisationType); typ != "" {
 		updateMap["organisation_type"] = strings.ToLower(typ)
 	}
-	setIfNotEmpty(updateMap, "facility_name", payload.FacilityName)
+	setIfNotEmpty(updateMap, "facility_type_id", payload.FacilityTypeID)
 	setIfNotEmpty(updateMap, "registration_no", payload.RegistrationNo)
 	setIfNotEmpty(updateMap, "license_number", payload.LicenseNumber)
 	setIfNotEmpty(updateMap, "gstin", payload.GSTIN)
+	setIfNotEmpty(updateMap, "pincode", payload.Pincode)
 	if status := strings.TrimSpace(payload.Status); status != "" {
 		updateMap["status"] = strings.ToLower(status)
 	}
@@ -383,6 +462,21 @@ func buildUpdateMap(payload dto.OrganisationPayload) map[string]interface{} {
 		updateMap["license_expiry"] = payload.LicenseExpiry
 	}
 	return updateMap
+}
+
+func facilityTypePointer(raw string) *string {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
+func facilityTypeValue(id *string) string {
+	if id == nil {
+		return ""
+	}
+	return strings.TrimSpace(*id)
 }
 
 func setIfNotEmpty(m map[string]interface{}, key, value string) {
@@ -399,23 +493,27 @@ func hasAddressFields(payload dto.OrganisationPayload) bool {
 		strings.TrimSpace(payload.CountryID) != ""
 }
 
-func mergeAddress(existing Address, payload dto.OrganisationPayload) Address {
+func mergeAddress(existing *Address, payload dto.OrganisationPayload) Address {
+	base := Address{}
+	if existing != nil {
+		base = *existing
+	}
 	if v := strings.TrimSpace(payload.Address1); v != "" {
-		existing.Address1 = v
+		base.Address1 = v
 	}
 	if v := strings.TrimSpace(payload.Address2); v != "" {
-		existing.Address2 = v
+		base.Address2 = v
 	}
 	if v := strings.TrimSpace(payload.City); v != "" {
-		existing.City = v
+		base.City = v
 	}
 	if v := strings.TrimSpace(payload.State); v != "" {
-		existing.State = v
+		base.State = v
 	}
 	if v := strings.TrimSpace(payload.CountryID); v != "" {
-		existing.CountryID = v
+		base.CountryID = v
 	}
-	return existing
+	return base
 }
 
 func mapOrgUpdateErr(log *zap.Logger, organisationID string, err error) error {

@@ -41,18 +41,23 @@ func (cc *CustomerController) Signup(c *fiber.Ctx) error {
 		return wrapError.Wrap(wrapError.ErrInvalidRequest, c, fiber.StatusBadRequest)
 	}
 
-	logger.Info("customer signup attempt", zap.String("work_email", payload.WorkEmail))
+	logger.Info("customer signup attempt")
 
 	result, err := cc.Service.Signup(logger, payload)
 	if err != nil {
 		return wrapSignupError(c, err)
 	}
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
-		"message":      "customer signed up successfully",
-		"customer_id":  result.CustomerID,
-		"work_email":   result.WorkEmail,
-		"status":       result.Status,
-		"access_token": result.AccessToken,
+		"message":         "customer signed up successfully",
+		"customer_id":     result.CustomerID,
+		"email":           result.Email,
+		"tenant_id":       result.TenantID,
+		"organisation_id": result.OrganisationID,
+		"subscription_id": result.SubscriptionID,
+		"user_id":         result.UserID,
+		"status":          result.Status,
+		"code":            result.Code,
+		"access_token":    result.AccessToken,
 	})
 }
 
@@ -112,10 +117,19 @@ func bindSignupPayload(c *fiber.Ctx) (dto.SignupPayload, error) {
 	if payload.FullName, err = requiredString(p, "full_name"); err != nil {
 		return payload, err
 	}
-	if payload.WorkEmail, err = requiredString(p, "work_email"); err != nil {
+	if payload.MobileNo, err = requiredString(p, "mobile_no"); err != nil {
 		return payload, err
 	}
-	if payload.Password, err = requiredString(p, "password"); err != nil {
+	if payload.Email, err = requiredString(p, "email"); err != nil {
+		return payload, err
+	}
+	if payload.ClinicName, err = requiredString(p, "clinic_name"); err != nil {
+		return payload, err
+	}
+	if payload.Pincode, err = requiredString(p, "pincode"); err != nil {
+		return payload, err
+	}
+	if payload.FacilityTypeID, err = requiredString(p, "facility_type_id"); err != nil {
 		return payload, err
 	}
 	return payload, nil

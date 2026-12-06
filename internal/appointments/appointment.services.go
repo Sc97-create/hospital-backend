@@ -51,19 +51,7 @@ func NewAppointmentService(db *gorm.DB, repository AppointmentRepository, organi
 func (s *AppointmentService) CreateApptmnt(log *zap.Logger, requestPayload dto.NewApptmnt) (resp dto.NewApptmntResp, err error) {
 	log = ensureLog(log)
 
-	orgSchedResp, err := s.OrganisationSchedule.GetScheduleByOrganisationID(log, requestPayload.OrganisationID)
-	if err != nil || orgSchedResp.ID == "" {
-		if err == nil {
-			err = wrapError.ErrOrgScheduleNotFound
-		}
-		log.Warn("appointment create failed",
-			zap.String("reason", "org_schedule_not_found"),
-			zap.Error(err),
-		)
-		return dto.NewApptmntResp{}, wrapError.ErrOrgScheduleNotFound
-	}
-
-	err = s.validateAppointmentFields(requestPayload.StartTime, requestPayload.EndTime, requestPayload.AppointmentDate, requestPayload.PatientID, requestPayload.DoctorID, orgSchedResp.Slotduration)
+	err = s.validateCreatePayload(requestPayload)
 	if err != nil {
 		field := ""
 		var ve *validationError
@@ -80,7 +68,10 @@ func (s *AppointmentService) CreateApptmnt(log *zap.Logger, requestPayload dto.N
 		return dto.NewApptmntResp{}, err
 	}
 
-	appointmentModel := s.toApptmntModel(requestPayload, orgSchedResp.ID)
+	appointmentModel, err := s.toApptmntModel(requestPayload)
+	if err != nil {
+		return dto.NewApptmntResp{}, err
+	}
 	err = s.persistAppointment(log, &appointmentModel)
 	if err != nil {
 		if isSlotTaken(err) {
@@ -116,11 +107,10 @@ func (s *AppointmentService) CreateApptmnt(log *zap.Logger, requestPayload dto.N
 			zap.String("appointment_id", appointmentModel.ID),
 			zap.String("appointment_code", appointmentModel.AppointmentCode),
 			zap.String("patient_id", appointmentModel.PatientID),
-			zap.String("doctor_id", appointmentModel.DoctorID),
+			zap.String("doctor_id", stringOrEmpty(appointmentModel.DoctorID)),
 			zap.String("created_by", appointmentModel.CreatedBy),
 			zap.String("visit_type", appointmentModel.VisitType),
 			zap.String("appointment_date", requestPayload.AppointmentDate),
-			zap.String("schedule_id", appointmentModel.ScheduleID),
 			zap.Bool("notification_enqueued", false),
 		)
 		return resp, nil
@@ -137,11 +127,10 @@ func (s *AppointmentService) CreateApptmnt(log *zap.Logger, requestPayload dto.N
 		zap.String("appointment_id", appointmentModel.ID),
 		zap.String("appointment_code", appointmentModel.AppointmentCode),
 		zap.String("patient_id", appointmentModel.PatientID),
-		zap.String("doctor_id", appointmentModel.DoctorID),
+		zap.String("doctor_id", stringOrEmpty(appointmentModel.DoctorID)),
 		zap.String("created_by", appointmentModel.CreatedBy),
 		zap.String("visit_type", appointmentModel.VisitType),
 		zap.String("appointment_date", requestPayload.AppointmentDate),
-		zap.String("schedule_id", appointmentModel.ScheduleID),
 		zap.Bool("notification_enqueued", true),
 	)
 	return
@@ -166,9 +155,8 @@ func isSlotTaken(err error) bool {
 
 func (s *AppointmentService) GetNotificationDetails(log *zap.Logger, appointmentID string) (map[string]interface{}, error) {
 	log = ensureLog(log)
-	query := `select a.appointment_date,a.start_time,
-	a.end_time,a.appointment_code,u.username as doctor_name,p.name as patient_name,
-	p.email_id as patient_email_id,p.uh_id as patient_code,p.id as patient_id,a.organisation_id,o.facility_name as hospital_name
+	query := `select a.appointment_date,a.appointment_code,u.username as doctor_name,p.name as patient_name,
+	p.email_id as patient_email_id,p.uh_id as patient_code,p.id as patient_id,a.organisation_id,o.hospital_name as hospital_name
 	from appointments a
 	join organisations o
 	on a.organisation_id=o.id
@@ -184,10 +172,10 @@ func (s *AppointmentService) GetNotificationDetails(log *zap.Logger, appointment
 	return notificationData, nil
 }
 
-func (s *AppointmentService) toApptmntModel(reqpayload dto.NewApptmnt, osID string) Appointment {
+func (s *AppointmentService) toApptmntModel(reqpayload dto.NewApptmnt) (Appointment, error) {
 	var model Appointment
 	model.ID = uuid.New().String()
-	model.DoctorID = reqpayload.DoctorID
+	model.DoctorID = optionalDoctorID(reqpayload.DoctorID)
 	model.OrganisationID = reqpayload.OrganisationID
 	model.PatientID = reqpayload.PatientID
 	model.CreatedAt = time.Now()
@@ -195,12 +183,27 @@ func (s *AppointmentService) toApptmntModel(reqpayload dto.NewApptmnt, osID stri
 	model.Status = StatusScheduled
 	model.CreatedBy = reqpayload.UserID
 	model.VisitType = reqpayload.ReasonForVisit
+	model.AppointmentType = strings.TrimSpace(reqpayload.AppointmentType)
 	model.AppointmentDate, _ = time.Parse(time.DateOnly, reqpayload.AppointmentDate)
-	model.StartTime, _ = time.Parse(time.RFC3339, reqpayload.StartTime)
-	model.EndTime, _ = time.Parse(time.RFC3339, reqpayload.EndTime)
 	model.AppointmentCode = s.generateAppointmentCode()
-	model.ScheduleID = osID
-	return model
+	// Organisation schedule is not required on create. Slot lookup still reads organisation_schedules.
+	// model.ScheduleID = &osID
+	return model, nil
+}
+
+func optionalDoctorID(doctorID string) *string {
+	doctorID = strings.TrimSpace(doctorID)
+	if doctorID == "" {
+		return nil
+	}
+	return &doctorID
+}
+
+func stringOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func (s *AppointmentService) appendAppointmentDate(appointmentdate string, tstartTime time.Time, tendtime time.Time) (time.Time, time.Time) {
@@ -218,37 +221,28 @@ func (s *AppointmentService) generateAppointmentCode() string {
 	return appointmentCode
 }
 
-func (s *AppointmentService) validateAppointmentFields(startTime string, endTime string, appointmentDate string, patientID string, doctorID string, slotduration int) (err error) {
+func (s *AppointmentService) validateCreatePayload(payload dto.NewApptmnt) error {
+	if err := s.validateAppointmentFields(payload.AppointmentDate, payload.PatientID, payload.DoctorID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(payload.AppointmentType) == "" {
+		return &validationError{Field: "appointment_type", Msg: "appointment creation failed: appointment_type is missing"}
+	}
+	if strings.TrimSpace(payload.ReasonForVisit) == "" {
+		return &validationError{Field: "visit_type", Msg: "appointment creation failed: visit_type is missing"}
+	}
+	return nil
+}
+
+func (s *AppointmentService) validateAppointmentFields(appointmentDate string, patientID string, doctorID string) (err error) {
 	if patientID == "" {
 		return &validationError{Field: "patient_id", Msg: "appointment creation failed: patient_id is missing"}
 	}
-	if doctorID == "" {
-		return &validationError{Field: "doctor_id", Msg: "appointment creation failed: doctor_id is missing"}
-	}
-
-	start, err := time.Parse(time.RFC3339, startTime)
-	if err != nil {
-		return &validationError{Field: "start_time", Msg: "appointment creation failed: invalid start_time"}
-	}
-	originalTime := start.Add(time.Duration(slotduration) * time.Minute)
-
-	end, err := time.Parse(time.RFC3339, endTime)
-	if err != nil {
-		return &validationError{Field: "end_time", Msg: "appointment creation failed: invalid end_time"}
-	}
-	if end.Before(originalTime) {
-		return &validationError{Field: "slot_duration", Msg: "something went wrong, please check with administrator"}
-	}
-	if !start.Before(end) {
-		return &validationError{
-			Field: "start_time",
-			Msg: fmt.Sprintf(
-				"appointment creation failed: start_time (%s) must be before end_time (%s)",
-				startTime,
-				endTime,
-			),
-		}
-	}
+	// A selected doctor is stored. Create also allows no doctor, so an empty doctor_id is valid.
+	// if doctorID == "" {
+	// 	return &validationError{Field: "doctor_id", Msg: "appointment creation failed: doctor_id is missing"}
+	// }
+	_ = doctorID
 
 	apptDate, err := time.Parse(time.DateOnly, appointmentDate)
 	if err != nil {
@@ -271,18 +265,6 @@ func (s *AppointmentService) validateAppointmentFields(startTime string, endTime
 
 func (s *AppointmentService) GetSlots(log *zap.Logger, doctorID string, organisationID string, date string) (dto.SlotResponse, error) {
 	log = ensureLog(log)
-	query := `select id,start_time,end_time from appointments where doctor_id = $1 and organisation_id=$2 and appointment_date=$3`
-	appointments, err := s.Repository.GetAppointmentsByIDs(log, query, doctorID, organisationID, date)
-	if err != nil {
-		log.Error("appointment slots failed",
-			zap.String("doctor_id", doctorID),
-			zap.String("date", date),
-			zap.String("reason", "db_read"),
-			zap.Error(err),
-		)
-		return dto.SlotResponse{}, wrapError.ErrAppointmentSlotsFailed
-	}
-
 	orgSchedules, err := s.OrganisationSchedule.GetScheduleByOrganisationID(log, organisationID)
 	if err != nil || orgSchedules.ID == "" {
 		if err == nil {
@@ -295,7 +277,7 @@ func (s *AppointmentService) GetSlots(log *zap.Logger, doctorID string, organisa
 		return dto.SlotResponse{}, wrapError.ErrOrgScheduleNotFound
 	}
 
-	slots, err := s.checkIfSlotAvailable(appointments, orgSchedules, date)
+	slots, err := s.createSlots(orgSchedules, date)
 	if err != nil {
 		log.Error("appointment slots failed",
 			zap.String("date", date),
@@ -338,20 +320,6 @@ func (s *AppointmentService) toSlotResponse(slot []Slot) []dto.AppointmentSlots 
 	return slotResponse
 }
 
-func (s *AppointmentService) checkIfSlotAvailable(appointments []Appointment, schedule admindto.GetResponse, date string) ([]Slot, error) {
-	allSlots, err := s.createSlots(schedule, date)
-	if err != nil {
-		return nil, err
-	}
-	for i, slot := range allSlots {
-		if s.isSlotOccupied(slot, appointments) {
-			allSlots[i].Allow = false
-			continue
-		}
-	}
-	return allSlots, nil
-}
-
 func (s *AppointmentService) createSlots(schedule admindto.GetResponse, date string) ([]Slot, error) {
 	slotDuration := time.Duration(schedule.Slotduration) * time.Minute
 	var slots []Slot
@@ -390,15 +358,6 @@ func (s *AppointmentService) createSlots(schedule admindto.GetResponse, date str
 	return slots, nil
 }
 
-func (s *AppointmentService) isSlotOccupied(slot Slot, appointments []Appointment) bool {
-	for _, eachAppointment := range appointments {
-		if s.timesOverlap(slot.Start, slot.End, eachAppointment.StartTime, eachAppointment.EndTime) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *AppointmentService) normalizeTimeOfDay(value time.Time) time.Time {
 	return time.Date(0, 1, 1, value.Hour(), value.Minute(), value.Second(), value.Nanosecond(), time.Local)
 }
@@ -412,8 +371,6 @@ func (s *AppointmentService) GetAppointmentsGroupedByStatus(log *zap.Logger, org
 	query := `
 		SELECT
 			a.status,
-			a.start_time,
-			a.end_time,
 			a.appointment_date
 		FROM appointments a
 		WHERE a.organisation_id = $1
@@ -450,19 +407,17 @@ func (s *AppointmentService) GetTodayLatestAppointments(log *zap.Logger, organis
 			a.appointment_code,
 			a.visit_type,
 			a.status,
-			a.start_time,
-			a.end_time,
 			a.appointment_date,
 			p.mobile_number,
 			p.name as patient_name,
 			u2.username AS doctor_name
 		FROM appointments a
 		JOIN patients p ON a.patient_id = p.id
-		JOIN users u2 ON a.doctor_id = u2.id
+		LEFT JOIN users u2 ON a.doctor_id = u2.id
 		WHERE a.organisation_id = $1
 		AND a.appointment_date >= CURRENT_DATE
 		AND a.appointment_date < CURRENT_DATE + INTERVAL '1 day'
-		ORDER BY a.start_time DESC
+		ORDER BY a.appointment_date DESC
 		LIMIT $2
 	`
 	data, err := s.Repository.FindManyByOrganisationID(log, query, organisationID, constants.DashboardTodayAppointmentLimit)
@@ -484,9 +439,8 @@ func (s *AppointmentService) countAppointmentsByStatus(data []map[string]interfa
 	var counts dto.AppointmentStatusCounts
 	for _, each := range data {
 		status, _ := each["status"].(string)
-		endtime, _ := each["end_time"].(time.Time)
 		appointmentDate, _ := each["appointment_date"].(time.Time)
-		switch s.dashboardStatusBucket(s.findStatus(status, endtime, appointmentDate)) {
+		switch s.dashboardStatusBucket(s.findStatus(status, appointmentDate)) {
 		case "scheduled":
 			counts.Scheduled++
 		case "in_consult":
@@ -606,8 +560,6 @@ func (s *AppointmentService) buildQueryWithFilters(reqModel dto.GetDataReq) (str
 			a.appointment_code,
 			a.visit_type,
 			a.status,
-			a.start_time,
-			a.end_time,
 			a.appointment_date,
 			p.mobile_number,
 			p.name as patient_name,
@@ -615,14 +567,14 @@ func (s *AppointmentService) buildQueryWithFilters(reqModel dto.GetDataReq) (str
 		FROM appointments a
 		JOIN patients p
 			ON a.patient_id = p.id
-		JOIN users u2
+		LEFT JOIN users u2
 			ON a.doctor_id = u2.id
 		WHERE a.organisation_id = $1
 		
 	`
 	args := []interface{}{reqModel.OrganisationID}
 	baseQuery, args, argsPos := s.appendAppointmentFilters(baseQuery, reqModel, args, 2)
-	baseQuery += " ORDER BY a.appointment_date DESC, a.start_time ASC"
+	baseQuery += " ORDER BY a.appointment_date DESC"
 	baseQuery += fmt.Sprintf(" LIMIT $%d OFFSET $%d", argsPos, argsPos+1)
 	args = append(args, reqModel.Dblimit, reqModel.Dbpageno)
 	return baseQuery, args
@@ -660,18 +612,15 @@ func (s *AppointmentService) toAppointmentList(data []map[string]interface{}) []
 		singleResp.PatientName, _ = each["patient_name"].(string)
 		singleResp.DoctorName, _ = each["doctor_name"].(string)
 		singleResp.MobileNo, _ = each["mobile_number"].(string)
-		starttime, _ := each["start_time"].(time.Time)
-		endtime, _ := each["end_time"].(time.Time)
-		singleResp.StartTime, singleResp.EndTime = s.formatSEtime(starttime, endtime)
 		singleResp.AppointmentDate, _ = each["appointment_date"].(time.Time)
 		singleResp.VisitType, _ = each["visit_type"].(string)
-		singleResp.Status = string(s.findStatus(status, endtime, singleResp.AppointmentDate))
+		singleResp.Status = string(s.findStatus(status, singleResp.AppointmentDate))
 		response = append(response, singleResp)
 	}
 	return response
 }
 
-func (s *AppointmentService) findStatus(status string, endtime time.Time, appointmentdate time.Time) Status {
+func (s *AppointmentService) findStatus(status string, appointmentdate time.Time) Status {
 	switch status {
 	case string(StatusOngoing):
 		return StatusOngoing
@@ -693,9 +642,6 @@ func (s *AppointmentService) findStatus(status string, endtime time.Time, appoin
 	if apptDay.Before(today) {
 		return StatusMissed
 	}
-	if slotEnded(now, endtime) {
-		return StatusReschedule
-	}
 	return StatusScheduled
 }
 
@@ -715,20 +661,11 @@ func calendarDay(value time.Time, loc *time.Location) time.Time {
 	return time.Date(in.Year(), in.Month(), in.Day(), 0, 0, 0, 0, loc)
 }
 
-func slotEnded(now, end time.Time) bool {
-	if end.IsZero() {
-		return false
-	}
-	return !now.Before(end)
-}
-
 func (s *AppointmentService) GetAppointmentPreview(log *zap.Logger, organisationID string, appointmentID string) (dto.AppointmentDetails, error) {
 	log = ensureLog(log)
 	query := `SELECT
     a.appointment_code,
     a.id AS appointment_id,
-    a.start_time,
-    a.end_time,
 	a.visit_type,
 	a.status,
     a.appointment_date,
@@ -743,13 +680,13 @@ func (s *AppointmentService) GetAppointmentPreview(log *zap.Logger, organisation
 FROM appointments AS a
 JOIN patients AS pa
     ON a.patient_id = pa.id
-JOIN users AS u
+LEFT JOIN users AS u
     ON a.doctor_id = u.id
-JOIN departments AS d
+LEFT JOIN departments AS d
     ON u.department_id = d.id
 LEFT JOIN prescriptions AS pr
     ON a.id = pr.appointment_id
-JOIN organisation_schedules as os
+LEFT JOIN organisation_schedules as os
     ON a.schedule_id = os.id
 WHERE a.organisation_id = $1 and a.id = $2`
 	dbResp, err := s.Repository.GetAppointmentsPreview(log, query, organisationID, appointmentID)
@@ -792,8 +729,6 @@ func (s *AppointmentService) toAppointmentPreview(data map[string]interface{}) d
 	var response dto.AppointmentDetails
 	response.AppointmentID, _ = data["appointment_id"].(string)
 	response.AppointmentCode, _ = data["appointment_code"].(string)
-	starttime, _ := data["start_time"].(time.Time)
-	endtime, _ := data["end_time"].(time.Time)
 	response.AppointmentDate, _ = data["appointment_date"].(time.Time)
 	response.PatientName, _ = data["name"].(string)
 	response.MobileNo, _ = data["mobile_number"].(string)
@@ -806,8 +741,7 @@ func (s *AppointmentService) toAppointmentPreview(data map[string]interface{}) d
 	medicines, _ := data["medicines"].([]map[string]interface{})
 	response.DepartmentName, _ = data["department_name"].(string)
 	response.SlotDuration, _ = data["slot_duration"].(int64)
-	response.StartTime, response.EndTime = s.formatSEtime(starttime, endtime)
-	response.Status = string(s.findStatus(response.Status, endtime, response.AppointmentDate))
+	response.Status = string(s.findStatus(response.Status, response.AppointmentDate))
 	response.Medicines = len(medicines)
 	return response
 }
@@ -933,14 +867,11 @@ func (s *AppointmentService) toPatientAppntment(appointments []map[string]interf
 		eachAppointment.AppointmentID, _ = each["appointment_id"].(string)
 		eachAppointment.AppointmentCode, _ = each["appointment_code"].(string)
 		eachAppointment.AppointmentDate, _ = each["appointment_date"].(time.Time)
-		starttime, _ := each["start_time"].(time.Time)
-		endtime, _ := each["end_time"].(time.Time)
-		eachAppointment.StartTime, _ = s.formatSEtime(starttime, endtime)
 		eachAppointment.DepartmentName, _ = each["name"].(string)
 		eachAppointment.DoctorName, _ = each["username"].(string)
 		eachAppointment.Status, _ = each["status"].(string)
 		eachAppointment.VisitType, _ = each["visit_type"].(string)
-		eachAppointment.Status = string(s.findStatus(eachAppointment.Status, endtime, eachAppointment.AppointmentDate))
+		eachAppointment.Status = string(s.findStatus(eachAppointment.Status, eachAppointment.AppointmentDate))
 		patAppointment = append(patAppointment, eachAppointment)
 	}
 	return patAppointment
@@ -950,17 +881,15 @@ func (s *AppointmentService) buidPatientAppntmentFilter(reqModel dto.PatientAppn
 	baseQuery := `
 	select a.id as appointment_id,
 	a.appointment_code,
-	a.start_time,
-	a.end_time,
 	a.appointment_date,
 	a.status,
 	a.visit_type,
 	u.username,
 	d.name
 	from appointments a
-	join users  u
+	left join users  u
 	on a.doctor_id = u.id
-	join departments  d
+	left join departments  d
 	on u.department_id = d.id
 	where patient_id = $1 and a.organisation_id = $2
 	`
@@ -976,14 +905,8 @@ func (s *AppointmentService) buidPatientAppntmentFilter(reqModel dto.PatientAppn
 			argsPos++
 		}
 	}
-	baseQuery += ` order by a.start_time asc`
+	baseQuery += ` order by a.appointment_date asc`
 	baseQuery += fmt.Sprintf(" limit $%d offset $%d", argsPos, argsPos+1)
 	args = append(args, dblimit, dbpageno)
 	return baseQuery, args
-}
-
-func (s *AppointmentService) formatSEtime(start time.Time, end time.Time) (string, string) {
-	startimeStr := start.Format("03:04 PM")
-	endtimeStr := end.Format("03:04 PM")
-	return startimeStr, endtimeStr
 }

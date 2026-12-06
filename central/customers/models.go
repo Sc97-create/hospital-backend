@@ -7,6 +7,7 @@ type Customer struct {
 	ID              string     `json:"id" gorm:"type:uuid;primaryKey"`
 	FullName        string     `json:"full_name" gorm:"type:varchar(255);not null"`
 	WorkEmail       string     `json:"work_email" gorm:"type:varchar(255);not null;uniqueIndex"`
+	MobileNo        string     `json:"mobile_no" gorm:"column:mobile_no;type:varchar(15)"`
 	PasswordHash    string     `json:"-" gorm:"column:password_hash;type:text;not null"`
 	Status          string     `json:"status" gorm:"type:text;not null"`
 	TenantID        *string    `json:"tenant_id,omitempty" gorm:"column:tenant_id;type:uuid;index"`

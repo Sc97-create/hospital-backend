@@ -2,6 +2,7 @@ package container
 
 import (
 	"hospital-backend/central/customers"
+	"hospital-backend/central/facilitytypes"
 	"hospital-backend/central/internalapi"
 	"hospital-backend/central/middleware"
 	"hospital-backend/central/organisations"
@@ -28,6 +29,7 @@ type Container struct {
 	Organisations *organisations.OrganisationService
 	Tenants       *tenants.TenantService
 	Plans         *plans.PlanService
+	FacilityTypes *facilitytypes.FacilityTypeService
 	Internal      *internalapi.Client
 	Payments      *payments.PaymentService
 	Subscriptions *subscriptions.SubscriptionService
@@ -40,6 +42,7 @@ func New(db *gorm.DB, cfg *config.Config, deps Deps) *Container {
 	organisationService := organisations.NewOrganisationService(db, organisationRepo)
 	planRepo := plans.NewPlanRepo(db)
 	planService := plans.NewPlanService(planRepo)
+	facilityTypeService := facilitytypes.NewFacilityTypeService(facilitytypes.NewFacilityTypeRepo(db))
 	api := internalapi.New(cfg.InternalAPIBaseURL, cfg.InternalBasicAuth.ID, cfg.InternalBasicAuth.Secret)
 	paymentService := payments.NewPaymentService(api)
 	customerRepo := customers.NewCustomerRepo(db)
@@ -57,10 +60,16 @@ func New(db *gorm.DB, cfg *config.Config, deps Deps) *Container {
 	subscriptionService.Billing = paymentService
 	customerService := customers.NewCustomerService(customerRepo, api, deps.Notifications)
 	customerService.Subscriptions = subscriptionService
+	customerService.DB = db
+	customerService.Tenants = tenantRepo
+	customerService.Orgs = organisationRepo
+	customerService.Plans = planRepo
+	customerService.Subs = subscriptionRepo
 	return &Container{
 		Organisations: organisationService,
 		Tenants:       tenantService,
 		Plans:         planService,
+		FacilityTypes: facilityTypeService,
 		Internal:      api,
 		Payments:      paymentService,
 		Subscriptions: subscriptionService,

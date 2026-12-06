@@ -3,6 +3,7 @@ package router
 import (
 	"hospital-backend/central/container"
 	"hospital-backend/central/customers"
+	"hospital-backend/central/facilitytypes"
 	"hospital-backend/central/middleware"
 	"hospital-backend/central/organisations"
 	"hospital-backend/central/plans"
@@ -23,6 +24,7 @@ func Register(app *fiber.App, c *container.Container) {
 	registerOrganisationRoutes(version, c.Organisations)
 	registerTenantRoutes(version, c.Tenants, auth)
 	registerPlanRoutes(version, c.Plans, auth)
+	registerFacilityTypeRoutes(version, c.FacilityTypes)
 	registerSubscriptionRoutes(version, c.Subscriptions, auth)
 	registerCustomerRoutes(version, c.Customers, auth)
 }
@@ -56,6 +58,13 @@ func registerTenantRoutes(version fiber.Router, service *tenants.TenantService, 
 	grp.Post("/create", ctrl.Create)
 	grp.Get("/getById/:tenant_id", ctrl.GetByID)
 	grp.Patch("/update", ctrl.Update)
+}
+
+func registerFacilityTypeRoutes(version fiber.Router, service *facilitytypes.FacilityTypeService) {
+	// Public catalog. Signup loads this before a customer JWT exists.
+	ctrl := facilitytypes.NewIFacilityTypeController(service)
+	grp := version.Group("central/facility-type")
+	grp.Get("/list", ctrl.List)
 }
 
 func registerPlanRoutes(version fiber.Router, service *plans.PlanService, auth fiber.Handler) {

@@ -19,10 +19,9 @@ const validCreateAppointmentBody = `{
 	"user_id":"user-1",
 	"organisation_id":"org-1",
 	"doctor_id":"doc-1",
-	"start_time":"09:00",
-	"end_time":"09:30",
 	"appointment_date":"2026-08-22",
-	"visit_type":"consultation"
+	"appointment_type":"consultation",
+	"visit_type":"opd"
 }`
 
 func TestCreateAppointment(t *testing.T) {
@@ -39,8 +38,22 @@ func TestCreateAppointment(t *testing.T) {
 		},
 		{
 			name:       "missing patient_id",
-			body:       `{"user_id":"u1","organisation_id":"o1","doctor_id":"d1","start_time":"09:00","end_time":"09:30","appointment_date":"2026-08-22","visit_type":"consultation"}`,
+			body:       `{"user_id":"u1","organisation_id":"o1","doctor_id":"d1","appointment_date":"2026-08-22","appointment_type":"consultation","visit_type":"opd"}`,
 			wantStatus: fiber.StatusBadRequest,
+		},
+		{
+			name:       "missing appointment_type",
+			body:       `{"patient_id":"pat-1","user_id":"u1","organisation_id":"o1","appointment_date":"2026-08-22","visit_type":"opd"}`,
+			wantStatus: fiber.StatusBadRequest,
+		},
+		{
+			name: "no doctor selected",
+			body: `{"patient_id":"pat-1","user_id":"user-1","organisation_id":"org-1","appointment_date":"2026-08-22","appointment_type":"consultation","visit_type":"opd"}`,
+			setup: func(m *mocks.MockAppointmentServicer) {
+				m.EXPECT().CreateApptmnt(gomock.Any(), gomock.Any()).
+					Return(dto.NewApptmntResp{ID: "appt-1", Code: "200"}, nil)
+			},
+			wantStatus: fiber.StatusOK,
 		},
 		{
 			name: "org schedule not found",

@@ -6,9 +6,9 @@ type OrganisationPayload struct {
 	OrganisationID   string     `json:"organisation_id"`
 	TenantID         string     `json:"tenant_id"`
 	IsPrimary        bool       `json:"is_primary"`
-	LegalEntityName  string     `json:"legal_entity_name"`
+	HospitalName     string     `json:"hospital_name"`
 	OrganisationType string     `json:"organisation_type"`
-	FacilityName     string     `json:"facility_name"`
+	FacilityTypeID   string     `json:"facility_type_id"`
 	RegistrationNo   string     `json:"registration_no"`
 	LicenseNumber    string     `json:"license_number"`
 	LicenseExpiry    *time.Time `json:"license_expiry"`
@@ -18,6 +18,7 @@ type OrganisationPayload struct {
 	CountryID        string     `json:"country_id"`
 	State            string     `json:"state"`
 	City             string     `json:"city"`
+	Pincode          string     `json:"pincode"`
 	Status           string     `json:"status"`
 
 	PatientLookup bool `json:"patient_lookup"`
@@ -30,9 +31,9 @@ type OrganisationDetails struct {
 	ID               string    `json:"id"`
 	TenantID         string    `json:"tenant_id"`
 	IsPrimary        bool      `json:"is_primary"`
-	LegalEntityName  string    `json:"legal_entity_name"`
+	HospitalName     string    `json:"hospital_name"`
 	OrganisationType string    `json:"organisation_type"`
-	FacilityName     string    `json:"facility_name"`
+	FacilityTypeID   string    `json:"facility_type_id"`
 	RegistrationNo   string    `json:"registration_no"`
 	Status           string    `json:"status"`
 	CreatedAt        time.Time `json:"created_at"`

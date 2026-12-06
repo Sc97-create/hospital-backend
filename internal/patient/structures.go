@@ -36,18 +36,22 @@ type Bed struct {
 }
 
 type Patient struct {
-	ID             string    `json:"id" gorm:"primaryKey;type:uuid;default:gen_random_uuid()"`
-	UHID           string    `json:"uh_id" gorm:"not null;unique"`
-	Name           string    `json:"name" gorm:"type:text;not null"`
-	Age            int       `json:"age" gorm:"not null"`
-	Gender         string    `json:"gender" gorm:"not null"`
-	Weight         int       `json:"weight" gorm:"not null"`
-	EmailID        string    `json:"email_id" gorm:"unique"`
-	MobileNumber   string    `json:"mobile_no" gorm:"unique"`
-	BloodGroup     string    `json:"blood_group" gorm:"type:varchar(10)"`
-	LastVisitDate  time.Time `json:"last_visit_date"`
-	CreatedBy      string    `json:"created_by" gorm:"type:uuid"`
-	OrganisationID string    `json:"organisation_id" gorm:"type:uuid"`
+	ID             string     `json:"id" gorm:"primaryKey;type:uuid;default:gen_random_uuid()"`
+	UHID           string     `json:"uh_id" gorm:"not null;unique"`
+	Name           string     `json:"name" gorm:"type:text;not null"`
+	Age            int        `json:"age"`
+	Gender         string     `json:"gender" gorm:"not null"`
+	Weight         int        `json:"weight"`
+	EmailID        string     `json:"email_id" gorm:"column:email_id;type:text"`
+	MobileNumber   string     `json:"mobile_no" gorm:"column:mobile_number;unique"`
+	City           string     `json:"city" gorm:"column:city;type:varchar(100)"`
+	DateOfBirth    *time.Time `json:"date_of_birth" gorm:"column:date_of_birth;type:date"`
+	PolicyNumber   string     `json:"policy_number" gorm:"column:policy_number;type:text"`
+	PhotoLink      string     `json:"photo_link" gorm:"column:photo_link;type:text"`
+	BloodGroup     string     `json:"blood_group" gorm:"type:varchar(10)"`
+	LastVisitDate  time.Time  `json:"last_visit_date"`
+	CreatedBy      string     `json:"created_by" gorm:"type:uuid"`
+	OrganisationID string     `json:"organisation_id" gorm:"type:uuid"`
 
 	Organisation organisations.Organisation `gorm:"foreignKey:OrganisationID"`
 	Status       Status                     `json:"status" gorm:"default:'free'"`

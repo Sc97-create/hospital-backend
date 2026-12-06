@@ -12,6 +12,7 @@ var errUserNotFound = errors.New("user not found")
 
 type UserRepository interface {
 	GetUserID(log *zap.Logger, username string) (user *employee.User, err error)
+	ListActiveByPhone(log *zap.Logger, phone string) ([]employee.User, error)
 	GetUserByID(log *zap.Logger, userID string) (user *employee.User, err error)
 	GetUserByPasswordResetTokenHash(log *zap.Logger, tokenHash string) (user *employee.User, err error)
 	UpdateLastLoginAttempt(log *zap.Logger, userID string, lastLoginAttempt int) error
@@ -48,6 +49,22 @@ func (A *AuthRepo) GetUserID(log *zap.Logger, username string) (*employee.User, 
 		return nil, errUserNotFound
 	}
 	return &user, nil
+}
+
+func (A *AuthRepo) ListActiveByPhone(log *zap.Logger, phone string) ([]employee.User, error) {
+	log = ensureLog(log)
+	var users []employee.User
+	query := `
+		SELECT id, organisation_id, role_id, is_active, phone_number, last_login_attempt
+		FROM users
+		WHERE phone_number = $1 AND is_active = true
+	`
+	err := A.db.Raw(query, phone).Scan(&users).Error
+	if err != nil {
+		log.Error("auth repo error", zap.String("op", "ListActiveByPhone"), zap.Error(err))
+		return nil, err
+	}
+	return users, nil
 }
 
 func (A *AuthRepo) GetUserByID(log *zap.Logger, userID string) (*employee.User, error) {

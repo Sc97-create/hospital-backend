@@ -5,33 +5,29 @@ import (
 	"time"
 
 	admindto "hospital-backend/internal/admins/dto"
+	"hospital-backend/internal/appointments/dto"
 )
 
 func TestValidateAppointmentFields(t *testing.T) {
 	svc := &AppointmentService{}
 	future := time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
-	start := future + "T09:00:00Z"
-	end := future + "T09:30:00Z"
 
 	tests := []struct {
 		name    string
 		patient string
 		doctor  string
-		start   string
-		end     string
 		date    string
 		wantErr bool
 	}{
-		{name: "missing patient", patient: "", doctor: "doc-1", start: start, end: end, date: future, wantErr: true},
-		{name: "missing doctor", patient: "pat-1", doctor: "", start: start, end: end, date: future, wantErr: true},
-		{name: "invalid start", patient: "pat-1", doctor: "doc-1", start: "bad", end: end, date: future, wantErr: true},
-		{name: "past date", patient: "pat-1", doctor: "doc-1", start: start, end: end, date: "2020-01-01", wantErr: true},
-		{name: "success", patient: "pat-1", doctor: "doc-1", start: start, end: end, date: future, wantErr: false},
+		{name: "missing patient", patient: "", doctor: "doc-1", date: future, wantErr: true},
+		{name: "missing doctor is allowed", patient: "pat-1", doctor: "", date: future, wantErr: false},
+		{name: "past date", patient: "pat-1", doctor: "doc-1", date: "2020-01-01", wantErr: true},
+		{name: "success", patient: "pat-1", doctor: "doc-1", date: future, wantErr: false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := svc.validateAppointmentFields(tt.start, tt.end, tt.date, tt.patient, tt.doctor, 30)
+			err := svc.validateAppointmentFields(tt.date, tt.patient, tt.doctor)
 			if tt.wantErr && err == nil {
 				t.Fatal("expected error")
 			}
@@ -113,31 +109,53 @@ func TestNormalizeTimeOfDay(t *testing.T) {
 	}
 }
 
-func TestFindStatusElapsedSlotIsNotScheduled(t *testing.T) {
+func TestFindStatusUsesAppointmentDate(t *testing.T) {
 	svc := &AppointmentService{}
 	loc := clinicLocation()
 	now := time.Now().In(loc)
 	// Stored appointment dates are UTC midnight, which is not the same instant as local midnight.
 	todayUTC := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 
-	got := svc.findStatus(string(StatusScheduled), now.Add(-time.Hour), todayUTC)
-	if got != StatusReschedule {
-		t.Fatalf("elapsed slot status=%s, want %s", got, StatusReschedule)
-	}
-
-	got = svc.findStatus(string(StatusScheduled), now.Add(time.Hour), todayUTC)
+	got := svc.findStatus(string(StatusScheduled), todayUTC)
 	if got != StatusScheduled {
-		t.Fatalf("open slot status=%s, want %s", got, StatusScheduled)
+		t.Fatalf("today status=%s, want %s", got, StatusScheduled)
 	}
 
-	got = svc.findStatus(string(StatusOngoing), now.Add(-time.Hour), todayUTC)
+	got = svc.findStatus(string(StatusOngoing), todayUTC)
 	if got != StatusOngoing {
 		t.Fatalf("started consult status=%s, want %s", got, StatusOngoing)
 	}
 
-	yesterday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
-	got = svc.findStatus(string(StatusScheduled), now.Add(-time.Hour), yesterday)
+	yesterday := todayUTC.AddDate(0, 0, -1)
+	got = svc.findStatus(string(StatusScheduled), yesterday)
 	if got != StatusMissed {
 		t.Fatalf("past day status=%s, want %s", got, StatusMissed)
+	}
+}
+
+func TestToApptmntModelOptionalDoctorAndTime(t *testing.T) {
+	svc := &AppointmentService{}
+	future := time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
+	base := dto.NewApptmnt{
+		PatientID:       "pat-1",
+		OrganisationID:  "org-1",
+		AppointmentDate: future,
+		AppointmentType: "consultation",
+		ReasonForVisit:  "opd",
+	}
+
+	base.DoctorID = "doc-1"
+	withDoctor, err := svc.toApptmntModel(base)
+	if err != nil || withDoctor.DoctorID == nil || *withDoctor.DoctorID != "doc-1" {
+		t.Fatalf("selected doctor: id=%v err=%v", withDoctor.DoctorID, err)
+	}
+	if withDoctor.ScheduleID != nil || withDoctor.AppointmentType != "consultation" {
+		t.Fatalf("expected type without a time, got %+v", withDoctor)
+	}
+
+	base.DoctorID = "  "
+	without, err := svc.toApptmntModel(base)
+	if err != nil || without.DoctorID != nil {
+		t.Fatalf("expected no doctor, got %v err=%v", without.DoctorID, err)
 	}
 }

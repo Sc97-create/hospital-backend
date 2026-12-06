@@ -461,7 +461,7 @@ func (Eservice *EmployeeService) enqueueEmployeeCreated(log *zap.Logger, user Us
 			"employee_id":     user.ID,
 			"role_name":       roleName,
 			"department_name": deptName,
-			"hospital_name":   org.FacilityName,
+			"hospital_name":   org.HospitalName,
 			"organisation_id": org.ID,
 			"login_url":       Eservice.cfg.LoginUrl,
 			"temp_password":   user.TempPassword,

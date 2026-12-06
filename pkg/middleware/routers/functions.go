@@ -78,6 +78,8 @@ func RegisterAuthRoute(app *fiber.App, service *authentication.UserService, rbac
 	authGroup := version.Group("authentication")
 	auth := authentication.NewAuthController(service)
 	authGroup.Post("/login", auth.Login)
+	authGroup.Post("/loginwithotp", auth.LoginWithOTP)
+	authGroup.Post("/verifyotp", auth.VerifyOTP)
 	authGroup.Post("/refresh", auth.Refresh)
 	authGroup.Post("/logout", auth.Logout)
 	authGroup.Post("/requestPasswordReset", auth.RequestPasswordReset)
@@ -97,6 +99,8 @@ func RegisterDepartmentRoutes(app *fiber.App, service *department.DepartmentServ
 	middleware.UseProtected(departmentGrp, rbac.JWT, rbac.RolePerm, rbac.RoleLookup, rbac.Subscription)
 	departmentController := department.NewDepartmentControllerInterface(service)
 	departmentGrp.Get("/getDepartments", departmentController.FindMany)
+	departmentGrp.Get("/getdepartmentsbyfacilitytypeId/:facility_type_id", departmentController.GetDepartmentsByFacilityTypeID)
+	departmentGrp.Get("/getdepartmentsbyorganisationId/:organisation_id", departmentController.GetDepartmentsByOrganisationID)
 }
 
 func RegisterPermissionRoutes(app *fiber.App, service *permissions.PermService, rbac RBACDeps) {
@@ -115,6 +119,7 @@ func RegisterPatientRoutes(app *fiber.App, service *patient.PatientService, rbac
 	patientGroup.Patch("/update", patientManagement.Update)
 	patientGroup.Delete("/delete", patientManagement.Delete)
 	patientGroup.Post("/getPatients", patientManagement.Find)
+	patientGroup.Get("/search", patientManagement.Search)
 	patientGroup.Get("/getpatientByID/:patientID", patientManagement.GetPatientByID)
 }
 

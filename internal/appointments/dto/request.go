@@ -6,8 +6,7 @@ type NewApptmnt struct {
 	UserID          string `json:"user_id"`
 	DoctorID        string `json:"doctor_id"`
 	AppointmentDate string `json:"appointment_date"`
-	StartTime       string `json:"start_time"`
-	EndTime         string `json:"end_time"`
+	AppointmentType string `json:"appointment_type"`
 	ReasonForVisit  string `json:"reason_for_visit"`
 	Notes           string `json:"notes"`
 	SeriesID        string `json:"series_id"`

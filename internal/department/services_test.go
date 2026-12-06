@@ -101,6 +101,130 @@ func TestServiceInsertMany(t *testing.T) {
 	})
 }
 
+func TestServiceFindByFacilityTypeID(t *testing.T) {
+	facilityTypeID := "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
+
+	t.Run("invalid id", func(t *testing.T) {
+		svc := newDeptService(t, mocks.NewMockDepartmentRepository(gomock.NewController(t)))
+		if _, err := svc.FindByFacilityTypeID(zap.NewNop(), "not-a-uuid"); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("repo error", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		repo := mocks.NewMockDepartmentRepository(ctrl)
+		repo.EXPECT().FindByFacilityTypeID(gomock.Any(), facilityTypeID).Return(nil, errors.New("db error"))
+		svc := newDeptService(t, repo)
+		if _, err := svc.FindByFacilityTypeID(zap.NewNop(), facilityTypeID); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("success", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		repo := mocks.NewMockDepartmentRepository(ctrl)
+		repo.EXPECT().FindByFacilityTypeID(gomock.Any(), facilityTypeID).Return([]department.Department{{
+			ID:             "d1",
+			Name:           "General Medicine",
+			Description:    "General consultations and common illnesses",
+			FacilityTypeID: &facilityTypeID,
+		}}, nil)
+		svc := newDeptService(t, repo)
+		got, err := svc.FindByFacilityTypeID(zap.NewNop(), "  "+facilityTypeID+"  ")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got) != 1 || got[0].Name != "General Medicine" || got[0].FacilityTypeID != facilityTypeID {
+			t.Fatalf("unexpected departments: %+v", got)
+		}
+		if got[0].Description != "General consultations and common illnesses" {
+			t.Fatalf("description: %q", got[0].Description)
+		}
+	})
+}
+
+func TestServiceLinkByFacilityTypeID(t *testing.T) {
+	organisationID := "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
+	facilityTypeID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+	t.Run("invalid organisation", func(t *testing.T) {
+		svc := newDeptService(t, mocks.NewMockDepartmentRepository(gomock.NewController(t)))
+		if err := svc.LinkByFacilityTypeID(zap.NewNop(), nil, "nope", facilityTypeID); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("invalid facility type", func(t *testing.T) {
+		svc := newDeptService(t, mocks.NewMockDepartmentRepository(gomock.NewController(t)))
+		if err := svc.LinkByFacilityTypeID(zap.NewNop(), nil, organisationID, "nope"); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("repo error", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		repo := mocks.NewMockDepartmentRepository(ctrl)
+		repo.EXPECT().LinkByFacilityTypeID(gomock.Any(), gomock.Any(), organisationID, facilityTypeID).Return(errors.New("db error"))
+		svc := newDeptService(t, repo)
+		if err := svc.LinkByFacilityTypeID(zap.NewNop(), nil, organisationID, facilityTypeID); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("success", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		repo := mocks.NewMockDepartmentRepository(ctrl)
+		repo.EXPECT().LinkByFacilityTypeID(gomock.Any(), gomock.Any(), organisationID, facilityTypeID).Return(nil)
+		svc := newDeptService(t, repo)
+		if err := svc.LinkByFacilityTypeID(zap.NewNop(), nil, organisationID, facilityTypeID); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+}
+
+func TestServiceFindByOrganisationID(t *testing.T) {
+	organisationID := "6f1c0c3e-1a2b-4c5d-8e9f-0a1b2c3d4e5f"
+	facilityTypeID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+	t.Run("invalid id", func(t *testing.T) {
+		svc := newDeptService(t, mocks.NewMockDepartmentRepository(gomock.NewController(t)))
+		if _, err := svc.FindByOrganisationID(zap.NewNop(), "not-a-uuid"); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("repo error", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		repo := mocks.NewMockDepartmentRepository(ctrl)
+		repo.EXPECT().FindByOrganisationID(gomock.Any(), organisationID).Return(nil, errors.New("db error"))
+		svc := newDeptService(t, repo)
+		if _, err := svc.FindByOrganisationID(zap.NewNop(), organisationID); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("success", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		repo := mocks.NewMockDepartmentRepository(ctrl)
+		repo.EXPECT().FindByOrganisationID(gomock.Any(), organisationID).Return([]department.LinkedDepartment{{
+			ID:             "d1",
+			Name:           "General Dentistry",
+			Description:    "Routine dental consultations",
+			FacilityTypeID: &facilityTypeID,
+			Status:         "active",
+		}}, nil)
+		svc := newDeptService(t, repo)
+		got, err := svc.FindByOrganisationID(zap.NewNop(), organisationID)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got) != 1 || got[0].Name != "General Dentistry" || got[0].Status != "active" || got[0].FacilityTypeID != facilityTypeID {
+			t.Fatalf("unexpected departments: %+v", got)
+		}
+	})
+}
+
 func TestServiceFindDeptByName(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	repo := mocks.NewMockDepartmentRepository(ctrl)

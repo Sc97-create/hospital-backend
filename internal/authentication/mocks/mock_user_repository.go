@@ -101,6 +101,21 @@ func (mr *MockUserRepositoryMockRecorder) GetUserID(log, username any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserID", reflect.TypeOf((*MockUserRepository)(nil).GetUserID), log, username)
 }
 
+// ListActiveByPhone mocks base method.
+func (m *MockUserRepository) ListActiveByPhone(log *zap.Logger, phone string) ([]employee.User, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListActiveByPhone", log, phone)
+	ret0, _ := ret[0].([]employee.User)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListActiveByPhone indicates an expected call of ListActiveByPhone.
+func (mr *MockUserRepositoryMockRecorder) ListActiveByPhone(log, phone any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListActiveByPhone", reflect.TypeOf((*MockUserRepository)(nil).ListActiveByPhone), log, phone)
+}
+
 // SavePasswordResetToken mocks base method.
 func (m *MockUserRepository) SavePasswordResetToken(log *zap.Logger, userID, tokenHash string, lastPwdUpdated time.Time) error {
 	m.ctrl.T.Helper()

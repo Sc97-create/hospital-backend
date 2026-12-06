@@ -11,6 +11,10 @@ import (
 
 	dto "hospital-backend/central/customers/dto"
 	"hospital-backend/central/internalapi"
+	"hospital-backend/central/organisations"
+	"hospital-backend/central/plans"
+	"hospital-backend/central/subscriptions"
+	"hospital-backend/central/tenants"
 	notificationdto "hospital-backend/internal/notifications/dto"
 	"hospital-backend/pkg/constants"
 	wrapError "hospital-backend/shared/error"
@@ -42,81 +46,17 @@ type CustomerService struct {
 	API           *internalapi.Client
 	Notifications NotificationEnqueuer
 	Subscriptions SubscriptionChecker
+	DB            *gorm.DB
+	Tenants       tenants.TenantRepository
+	Orgs          organisations.OrganisationRepo
+	Plans         plans.PlanRepository
+	Subs          subscriptions.SubscriptionRepository
+	Departments   facilityDepartmentLinker
+	Admin         hospitalAdminProvisioner
 }
 
 func NewCustomerService(repo CustomerRepository, api *internalapi.Client, notifications NotificationEnqueuer) *CustomerService {
 	return &CustomerService{Repo: repo, API: api, Notifications: notifications}
-}
-
-func (s *CustomerService) Signup(log *zap.Logger, payload dto.SignupPayload) (dto.SignupResult, error) {
-	log = ensureLog(log)
-	if err := validateSignupPayload(payload); err != nil {
-		log.Warn("customer signup failed", zap.String("reason", "validation"), zap.Error(err))
-		return dto.SignupResult{}, wrapError.ErrInvalidRequest
-	}
-
-	email := strings.ToLower(strings.TrimSpace(payload.WorkEmail))
-	exists, err := s.Repo.ExistsByWorkEmail(log, email)
-	if err != nil {
-		log.Error("customer signup failed",
-			zap.String("work_email", email),
-			zap.String("reason", "email_lookup"),
-			zap.Error(err),
-		)
-		return dto.SignupResult{}, wrapError.ErrCustomerCreateFailed
-	}
-	if exists {
-		log.Warn("customer signup failed",
-			zap.String("work_email", email),
-			zap.String("reason", "email_exists"),
-		)
-		return dto.SignupResult{}, wrapError.ErrCustomerAlreadyExists
-	}
-
-	hash, err := hashPassword(payload.Password)
-	if err != nil {
-		log.Error("customer signup failed",
-			zap.String("work_email", email),
-			zap.String("reason", "hash_password"),
-			zap.Error(err),
-		)
-		return dto.SignupResult{}, wrapError.ErrCustomerCreateFailed
-	}
-
-	customer := buildCustomer(payload.FullName, email, hash)
-	if err := s.Repo.Create(log, customer); err != nil {
-		log.Error("customer signup failed",
-			zap.String("work_email", email),
-			zap.String("reason", "db_create"),
-			zap.Error(err),
-		)
-		return dto.SignupResult{}, wrapError.ErrCustomerCreateFailed
-	}
-
-	if err := s.issueAndSendVerificationCode(log, customer); err != nil {
-		return dto.SignupResult{}, err
-	}
-
-	token, err := s.API.AccessToken(customer.ID, "")
-	if err != nil {
-		log.Error("customer signup failed",
-			zap.String("customer_id", customer.ID),
-			zap.String("reason", "issue_token"),
-			zap.Error(err),
-		)
-		return dto.SignupResult{}, wrapError.ErrCustomerCreateFailed
-	}
-
-	log.Info("customer signup success",
-		zap.String("customer_id", customer.ID),
-		zap.String("work_email", customer.WorkEmail),
-	)
-	return dto.SignupResult{
-		CustomerID:  customer.ID,
-		WorkEmail:   customer.WorkEmail,
-		Status:      customer.Status,
-		AccessToken: token,
-	}, nil
 }
 
 func (s *CustomerService) VerifyEmail(log *zap.Logger, customerID string, payload dto.VerifyEmailPayload) error {
@@ -340,7 +280,7 @@ func (s *CustomerService) issueAndSendVerificationCode(log *zap.Logger, customer
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	if err := s.Repo.CreateSignupCode(log, row); err != nil {
+	if err := s.Repo.CreateSignupCode(log, nil, row); err != nil {
 		log.Error("customer signup failed",
 			zap.String("customer_id", customer.ID),
 			zap.String("reason", "code_persist"),
@@ -379,19 +319,6 @@ func (s *CustomerService) issueAndSendVerificationCode(log *zap.Logger, customer
 		return wrapError.ErrCustomerCreateFailed
 	}
 	return nil
-}
-
-func buildCustomer(fullName, email, passwordHash string) Customer {
-	now := time.Now()
-	return Customer{
-		ID:           uuid.NewString(),
-		FullName:     strings.TrimSpace(fullName),
-		WorkEmail:    email,
-		PasswordHash: passwordHash,
-		Status:       constants.StatusActive,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
 }
 
 func hashPassword(password string) (string, error) {

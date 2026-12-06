@@ -234,11 +234,12 @@ func (s *Service) ensureAdminDepartment(log *zap.Logger, organisationID string) 
 }
 
 // ProvisionHospitalAdmin loads the customer for tenantID and creates them as Hospital Admin.
-func (s *Service) ProvisionHospitalAdmin(log *zap.Logger, tenantID, organisationID string) error {
+// The returned id is the users row created for that admin.
+func (s *Service) ProvisionHospitalAdmin(log *zap.Logger, tenantID, organisationID string) (string, error) {
 	log = ensureLog(log)
 	if s.Customers == nil {
 		log.Error("hospital admin provision failed", zap.String("reason", "customer_lookup_missing"))
-		return wrapError.ErrOrganisationSetupFailed
+		return "", wrapError.ErrOrganisationSetupFailed
 	}
 	customer, err := s.Customers.GetByTenantID(log, tenantID)
 	if err != nil {
@@ -247,23 +248,25 @@ func (s *Service) ProvisionHospitalAdmin(log *zap.Logger, tenantID, organisation
 			zap.String("reason", "customer_lookup"),
 			zap.Error(err),
 		)
-		return err
+		return "", err
 	}
 	req := firstUserFromCustomer(organisationID, customer)
-	if _, err = s.AddFirstUser(log, req); err != nil {
+	created, err := s.AddFirstUser(log, req)
+	if err != nil {
 		log.Error("hospital admin provision failed",
 			zap.String("tenant_id", tenantID),
 			zap.String("customer_id", customer.ID),
 			zap.String("reason", "first_user"),
 			zap.Error(err),
 		)
-		return err
+		return "", err
 	}
 	log.Info("hospital admin provision success",
 		zap.String("tenant_id", tenantID),
 		zap.String("customer_id", customer.ID),
+		zap.String("user_id", created.UserID),
 	)
-	return nil
+	return created.UserID, nil
 }
 
 func firstUserFromCustomer(organisationID string, customer customers.Customer) FirstUserRequest {
@@ -274,6 +277,7 @@ func firstUserFromCustomer(organisationID string, customer customers.Customer) F
 		LastName:       lastName,
 		EmailID:        customer.WorkEmail,
 		Username:       usernameFromEmail(customer.WorkEmail),
+		MobileNumber:   customer.MobileNo,
 	}
 }
 

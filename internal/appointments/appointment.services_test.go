@@ -258,7 +258,6 @@ func TestGetAppointmentsByOrgID(t *testing.T) {
 func TestGetTodayLatestAppointments(t *testing.T) {
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	end := time.Date(now.Year(), now.Month(), now.Day(), 10, 0, 0, 0, time.Local)
 
 	tests := []struct {
 		name    string
@@ -280,8 +279,8 @@ func TestGetTodayLatestAppointments(t *testing.T) {
 					{
 						"appointment_id": "appt-1", "appointment_code": "APT-1",
 						"status": "scheduled", "visit_type": "consultation",
-						"start_time": now, "end_time": end, "appointment_date": today,
-						"mobile_number": "9999999999", "patient_name": "John", "doctor_name": "Dr. Smith",
+						"appointment_date": today,
+						"mobile_number":    "9999999999", "patient_name": "John", "doctor_name": "Dr. Smith",
 					},
 				}, nil)
 			},
@@ -311,7 +310,6 @@ func TestGetTodayLatestAppointments(t *testing.T) {
 func TestGetAppointmentsGroupedByStatus(t *testing.T) {
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	end := time.Date(now.Year(), now.Month(), now.Day(), 10, 0, 0, 0, time.Local)
 
 	tests := []struct {
 		name    string
@@ -331,12 +329,12 @@ func TestGetAppointmentsGroupedByStatus(t *testing.T) {
 			setup: func(m *apptmocks.MockAppointmentRepository) {
 				m.EXPECT().FindManyByOrganisationID(gomock.Any(), gomock.Any(), gomock.Any()).Return([]map[string]interface{}{
 					{
-						"status":     "ongoing",
-						"start_time": now, "end_time": end, "appointment_date": today,
+						"status":           "ongoing",
+						"appointment_date": today,
 					},
 					{
-						"status":     "waiting",
-						"start_time": now, "end_time": end, "appointment_date": today,
+						"status":           "waiting",
+						"appointment_date": today,
 					},
 				}, nil)
 			},
@@ -457,29 +455,17 @@ func TestCreateApptmnt(t *testing.T) {
 		wantErr error
 	}{
 		{
-			name:    "schedule not found",
-			payload: payload,
-			setup: func(_ *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
-				sched.EXPECT().GetScheduleByOrganisationID(gomock.Any(), "org-1").Return(admindto.GetResponse{}, wrapError.ErrOrgScheduleNotFound)
-			},
-			wantErr: wrapError.ErrOrgScheduleNotFound,
-		},
-		{
 			name: "validation fail",
 			payload: dto.NewApptmnt{
 				OrganisationID: "org-1",
 				PatientID:      "",
 				DoctorID:       "doc-1",
 			},
-			setup: func(_ *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
-				sched.EXPECT().GetScheduleByOrganisationID(gomock.Any(), "org-1").Return(servicetest.ValidOrgSchedule(), nil)
-			},
 		},
 		{
 			name:    "repo create error",
 			payload: payload,
-			setup: func(repo *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
-				sched.EXPECT().GetScheduleByOrganisationID(gomock.Any(), "org-1").Return(servicetest.ValidOrgSchedule(), nil)
+			setup: func(repo *apptmocks.MockAppointmentRepository, _ *adminmocks.MockOrganisationScheduleServicer) {
 				repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("db"))
 			},
 			wantErr: wrapError.ErrAppointmentCreateFailed,
@@ -487,8 +473,7 @@ func TestCreateApptmnt(t *testing.T) {
 		{
 			name:    "slot already booked",
 			payload: payload,
-			setup: func(repo *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
-				sched.EXPECT().GetScheduleByOrganisationID(gomock.Any(), "org-1").Return(servicetest.ValidOrgSchedule(), nil)
+			setup: func(repo *apptmocks.MockAppointmentRepository, _ *adminmocks.MockOrganisationScheduleServicer) {
 				repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(errors.New("duplicate key value violates unique constraint \"idx_org_doctor_start\""))
 			},
 			wantErr: wrapError.ErrAppointmentSlotTaken,
@@ -496,8 +481,7 @@ func TestCreateApptmnt(t *testing.T) {
 		{
 			name:    "success",
 			payload: payload,
-			setup: func(repo *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
-				sched.EXPECT().GetScheduleByOrganisationID(gomock.Any(), "org-1").Return(servicetest.ValidOrgSchedule(), nil)
+			setup: func(repo *apptmocks.MockAppointmentRepository, _ *adminmocks.MockOrganisationScheduleServicer) {
 				repo.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 				repo.EXPECT().GetNotificationsDetails(gomock.Any(), gomock.Any(), gomock.Any()).Return(map[string]interface{}{
 					"patient_id": "pat-1",
@@ -548,23 +532,14 @@ func TestServiceGetSlots(t *testing.T) {
 	}{
 		{
 			name: "schedule not found",
-			setup: func(repo *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
-				repo.EXPECT().GetAppointmentsByIDs(gomock.Any(), gomock.Any(), "doc-1", "org-1", future).Return(nil, nil)
+			setup: func(_ *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
 				sched.EXPECT().GetScheduleByOrganisationID(gomock.Any(), "org-1").Return(admindto.GetResponse{}, wrapError.ErrOrgScheduleNotFound)
 			},
 			wantErr: wrapError.ErrOrgScheduleNotFound,
 		},
 		{
-			name: "repo error",
-			setup: func(repo *apptmocks.MockAppointmentRepository, _ *adminmocks.MockOrganisationScheduleServicer) {
-				repo.EXPECT().GetAppointmentsByIDs(gomock.Any(), gomock.Any(), "doc-1", "org-1", future).Return(nil, errors.New("db"))
-			},
-			wantErr: wrapError.ErrAppointmentSlotsFailed,
-		},
-		{
 			name: "success",
-			setup: func(repo *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
-				repo.EXPECT().GetAppointmentsByIDs(gomock.Any(), gomock.Any(), "doc-1", "org-1", future).Return([]appointments.Appointment{}, nil)
+			setup: func(_ *apptmocks.MockAppointmentRepository, sched *adminmocks.MockOrganisationScheduleServicer) {
 				sched.EXPECT().GetScheduleByOrganisationID(gomock.Any(), "org-1").Return(servicetest.ValidOrgSchedule(), nil)
 			},
 		},

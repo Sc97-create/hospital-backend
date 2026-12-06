@@ -27,6 +27,7 @@ var (
 	// Plan / subscription domain
 	ErrPlanNotFound             = errors.New("plan not found")
 	ErrPlanFetchFailed          = errors.New("failed to fetch plans")
+	ErrFacilityTypeFetchFailed  = errors.New("failed to fetch facility types")
 	ErrSubscriptionCreateFailed = errors.New("failed to create subscription")
 	ErrSubscriptionUpdateFailed = errors.New("failed to update subscription")
 	ErrSubscriptionNotFound     = errors.New("subscription not found")
